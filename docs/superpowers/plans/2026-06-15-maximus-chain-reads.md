@@ -278,18 +278,23 @@ export interface CreateChainContextOptions {
   connection?: Connection;
 }
 
-/** Dynamic-import the real @meteora-ag/dlmm and adapt it to our DlmmSdk shape. */
+/**
+ * Dynamic-import the real @meteora-ag/dlmm and adapt it to our DlmmSdk shape.
+ * NOTE (verified against installed SDK 1.9.10): `getBinIdFromPrice` is a STATIC
+ * method on the DLMM class (`mod.default.getBinIdFromPrice`), whereas
+ * `getPriceOfBinByBinId` is a top-level named export (`mod.getPriceOfBinByBinId`).
+ * This asymmetry matches meridian's loader.
+ */
 async function loadRealSdk(): Promise<DlmmSdk> {
   const mod = (await import("@meteora-ag/dlmm")) as unknown as {
-    default: DlmmSdk["DLMM"];
+    default: DlmmSdk["DLMM"] & { getBinIdFromPrice: DlmmSdk["getBinIdFromPrice"] };
     StrategyType: Record<string, number>;
-    getBinIdFromPrice: DlmmSdk["getBinIdFromPrice"];
     getPriceOfBinByBinId: DlmmSdk["getPriceOfBinByBinId"];
   };
   return {
     DLMM: mod.default,
     StrategyType: mod.StrategyType,
-    getBinIdFromPrice: mod.getBinIdFromPrice,
+    getBinIdFromPrice: mod.default.getBinIdFromPrice,
     getPriceOfBinByBinId: mod.getPriceOfBinByBinId,
   };
 }
