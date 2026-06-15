@@ -27,3 +27,9 @@ test("setConfig overrides a single key", () => {
   setConfig(db, "trailingDropPct", 9);
   expect(getConfig(db).trailingDropPct).toBe(9);
 });
+
+test("DEFAULT_CONFIG includes lowYieldGraceMinutes and it seeds", () => {
+  expect(DEFAULT_CONFIG.lowYieldGraceMinutes).toBe(60);
+  seedDefaults(db);
+  expect(getConfig(db).lowYieldGraceMinutes).toBe(60);
+});

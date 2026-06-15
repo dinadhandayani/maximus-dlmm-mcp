@@ -5,6 +5,7 @@ export interface RuntimeConfig {
   trailingDropPct: number;  // trailing TP drop from peak
   oorWaitMinutes: number;   // minutes out-of-range before rebalance
   lowYieldThreshold: number; // min fee/tvl 24h
+  lowYieldGraceMinutes: number; // min position age before LOW_YIELD can fire
   rebalanceSlippageBps: number;
   lowYieldCooldownMs: number;
   repeatOorCooldownMs: number;
@@ -16,6 +17,7 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   trailingDropPct: 7,
   oorWaitMinutes: 30,
   lowYieldThreshold: 0.05,
+  lowYieldGraceMinutes: 60,
   rebalanceSlippageBps: 100,
   lowYieldCooldownMs: 4 * 60 * 60 * 1000,
   repeatOorCooldownMs: 12 * 60 * 60 * 1000,
