@@ -1,0 +1,44 @@
+import type { RuntimeConfig } from "../db/repos/config.js";
+
+/** The exit rules, in fixed priority order. */
+export type RuleType = "STOP_LOSS" | "TRAILING_TP" | "OUT_OF_RANGE" | "LOW_YIELD";
+
+/** What the guardian should do with a position this tick. */
+export type ActionType = "CLOSE" | "REBALANCE" | "STAY";
+
+/**
+ * A snapshot of everything the rule engine needs about one open position.
+ * Pure value object — no DB rows, no chain handles. The guardian (Plan 5)
+ * derives this from the latest snapshot + position row + live reads.
+ */
+export interface PositionState {
+  pnlPct: number;            // current PnL %, can be negative
+  peakPnlPct: number;        // highest PnL % observed so far
+  inRange: boolean;          // is the active bin within the position's bins
+  minutesOutOfRange: number; // consecutive minutes currently out of range (0 if in range)
+  feePerTvl24h: number;      // trailing 24h fee yield over TVL
+  minutesOpen: number;       // age of the position in minutes
+}
+
+/** The subset of runtime config the rule engine reads. */
+export type RuleConfig = Pick<
+  RuntimeConfig,
+  "slPct" | "trailingDropPct" | "oorWaitMinutes" | "lowYieldThreshold" | "lowYieldGraceMinutes"
+>;
+
+/** The decision for one position this tick. */
+export interface RuleDecision {
+  action: ActionType;
+  rule: RuleType | null; // null when action is STAY
+  reason: string;
+  metrics: Record<string, number | boolean>;
+}
+
+/** A cooldown to apply to a pool after an action. */
+export interface CooldownSpec {
+  ms: number;
+  reason: string;
+}
+
+/** Config subset for cooldown derivation. */
+export type CooldownConfig = Pick<RuntimeConfig, "lowYieldCooldownMs" | "repeatOorCooldownMs">;
