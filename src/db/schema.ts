@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS positions (
   pool TEXT NOT NULL,
   base_mint TEXT NOT NULL,
   quote_mint TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'open',
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
   strategy TEXT NOT NULL,
   bin_lower INTEGER NOT NULL,
   bin_upper INTEGER NOT NULL,
@@ -32,7 +32,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshots_pos_ts ON snapshots(position_id, ts);
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts INTEGER NOT NULL,
-  actor TEXT NOT NULL,
+  actor TEXT NOT NULL CHECK (actor IN ('guardian', 'harness')),
   action TEXT NOT NULL,
   pool TEXT,
   position_id TEXT,
