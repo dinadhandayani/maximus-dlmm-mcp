@@ -86,7 +86,7 @@ export interface TokenNarrative {
 /** Fetch the ChainInsight narrative for a mint. Returns nulls on failure. */
 export async function getTokenNarrative(ctx: ChainContext, mint: string): Promise<TokenNarrative> {
   try {
-    const res = await ctx.fetchImpl(`${JUP_DATAPI}/chaininsight/narrative/${mint}`);
+    const res = await ctx.fetchImpl(`${JUP_DATAPI}/chaininsight/narrative/${encodeURIComponent(mint)}`);
     if (!res.ok) return { mint, narrative: null, status: null };
     const body = (await res.json()) as { narrative?: string; status?: string };
     return { mint, narrative: body.narrative ?? null, status: body.status ?? null };
