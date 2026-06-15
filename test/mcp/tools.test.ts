@@ -61,12 +61,16 @@ test("deploy_position runs deploy, inserts position, logs harness decision", asy
   const ctx2 = makeTestContext({
     dryRun: false,
     sdk,
-    connection: { getMultipleAccountsInfo: vi.fn(async () => [{ data: [] }]) } as any,
+    connection: {
+      getMultipleAccountsInfo: vi.fn(async () => [{ data: [] }]),
+      getBalance: async () => 100_000_000_000,
+      getParsedTokenAccountsByOwner: async () => ({ value: [] }),
+    } as any,
     sendTx: vi.fn(async () => "SIG"),
   });
   const res = (await tools.deploy_position.handler(tc(ctx2), {
     poolAddress: "9zVTizXqYsvW5krytQgeMhDyGNb7KnMW9kDF7ooS2ndC",
-    baseMint: "MintX", strategy: "spot", amountSol: 1, binsBelow: 10, binsAbove: 10,
+    baseMint: "MintX", strategy: "spot", amountSol: 1, binsBelow: 10, binsAbove: 10, mcap: 5_000_000,
   })) as { success: boolean; position?: string };
   expect(res.success).toBe(true);
   expect(res.position).toBeTruthy();
@@ -108,4 +112,21 @@ test("get_sizing returns a suggestion from wallet balance + config", async () =>
   expect(out.walletSol).toBeCloseTo(50);
   expect(out.stage).toBe(2);
   expect(out.perPositionSol).toBe(1);
+});
+
+test("deploy_position refuses an oversized deploy (sizing guard), no chain call", async () => {
+  const created = vi.fn();
+  const ctx = makeTestContext({
+    dryRun: false,
+    connection: { getBalance: async () => 1_000_000_000, getParsedTokenAccountsByOwner: async () => ({ value: [] }) } as any,
+    sdk: { DLMM: { create: created, getAllLbPairPositionsByUser: async () => new Map() } } as any,
+  });
+  const res = (await tools.deploy_position.handler(tc(ctx), {
+    poolAddress: "9zVTizXqYsvW5krytQgeMhDyGNb7KnMW9kDF7ooS2ndC",
+    baseMint: "MintX", strategy: "spot", amountSol: 50, binsBelow: 10, binsAbove: 10, mcap: 500000,
+  })) as { success: boolean; error?: string };
+  expect(res.success).toBe(false);
+  expect(res.error).toBeTruthy();
+  expect(created).not.toHaveBeenCalled();
+  expect(recentDecisions(db, 5)[0].action).toBe("deploy_position");
 });

@@ -22,8 +22,15 @@ beforeEach(() => { db = openDb(":memory:"); seedDefaults(db); events.length = 0;
 
 test("two concurrent deploy_position calls serialize (no interleave) via the shared mutex", async () => {
   const tools = buildTools();
-  const tc = { ctx: makeTestContext({ dryRun: false }), db, mutex: createMutex() };
-  const args = { poolAddress: "PoolA", baseMint: "MintX", strategy: "spot", amountSol: 1, binsBelow: 10, binsAbove: 10 };
+  const tc = {
+    ctx: makeTestContext({
+      dryRun: false,
+      connection: { getBalance: async () => 100_000_000_000, getParsedTokenAccountsByOwner: async () => ({ value: [] }) } as any,
+    }),
+    db,
+    mutex: createMutex(),
+  };
+  const args = { poolAddress: "PoolA", baseMint: "MintX", strategy: "spot", amountSol: 1, binsBelow: 10, binsAbove: 10, mcap: 5_000_000 };
   await Promise.all([
     tools.deploy_position.handler(tc, { ...args }),
     tools.deploy_position.handler(tc, { ...args }),

@@ -18,7 +18,7 @@ import { appendDecision, recentDecisions } from "../db/repos/decisions.js";
 import { getConfig, setConfig, DEFAULT_CONFIG, type RuntimeConfig } from "../db/repos/config.js";
 import { blacklistAdd, blacklistRemove, blocklistAdd, blocklistRemove } from "../db/repos/lists.js";
 import { STRATEGIES } from "../strategy/catalog.js";
-import { suggestSizing } from "../strategy/sizing.js";
+import { suggestSizing, sizingGuard } from "../strategy/sizing.js";
 
 export interface ToolContext {
   ctx: ChainContext;
@@ -168,12 +168,27 @@ export function buildTools(): Record<string, ToolDef> {
       description: "Open a DLMM position around the active bin and add SOL liquidity.",
       inputSchema: {
         poolAddress: z.string(), baseMint: z.string(), strategy: STRATEGY.default("spot"),
-        amountSol: z.number().positive(), binsBelow: z.number().int().nonnegative().default(10),
+        amountSol: z.number().positive(), mcap: z.number(), binsBelow: z.number().int().nonnegative().default(10),
         binsAbove: z.number().int().nonnegative().default(10), reason: z.string().optional(),
       },
       handler: (t, a) =>
         t.mutex.runExclusive(async () => {
           const now = Date.now();
+          let walletSol = 0;
+          try {
+            walletSol = (await getWalletBalances(t.ctx)).solBalance;
+          } catch {
+            walletSol = 0;
+          }
+          const guard = sizingGuard(a.amountSol as number, a.mcap as number, walletSol, getConfig(t.db));
+          if (!guard.ok) {
+            appendDecision(t.db, {
+              ts: now, actor: "harness", action: "deploy_position", pool: a.poolAddress as string,
+              position_id: null, summary: "deploy refused", reason: guard.reason ?? "size guard",
+              metrics: { amountSol: a.amountSol as number, mcap: a.mcap as number, refused: true },
+            });
+            return { success: false, error: guard.reason };
+          }
           const res = await deployPosition(t.ctx, {
             poolAddress: a.poolAddress as string, strategy: a.strategy as "spot" | "curve" | "bid_ask",
             amountSol: a.amountSol as number, binsBelow: a.binsBelow as number, binsAbove: a.binsAbove as number,
