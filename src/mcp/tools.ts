@@ -138,8 +138,18 @@ export function buildTools(): Record<string, ToolDef> {
       handler: async (t, a) => {
         const key = a.key as string;
         if (!(key in DEFAULT_CONFIG)) return { success: false, error: `unknown config key: ${key}` };
-        setConfig(t.db, key as keyof RuntimeConfig, a.value as RuntimeConfig[keyof RuntimeConfig]);
-        return { success: true, key, value: a.value };
+        const value = a.value;
+        if (key === "sizingMode") {
+          if (value !== "flat" && value !== "compound") {
+            return { success: false, error: "sizingMode must be 'flat' or 'compound'" };
+          }
+        } else if (typeof (DEFAULT_CONFIG as unknown as Record<string, unknown>)[key] === "number") {
+          if (typeof value !== "number" || !Number.isFinite(value)) {
+            return { success: false, error: `${key} must be a finite number` };
+          }
+        }
+        setConfig(t.db, key as keyof RuntimeConfig, value as RuntimeConfig[keyof RuntimeConfig]);
+        return { success: true, key, value };
       },
     },
     blacklist_add: {

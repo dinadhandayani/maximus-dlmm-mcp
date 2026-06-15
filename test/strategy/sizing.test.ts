@@ -53,3 +53,8 @@ test("sizingGuard enforces global maxPositionSol", () => {
   expect(r.ok).toBe(false);
   expect(r.reason).toMatch(/maxPositionSol/i);
 });
+
+test("sizingGuard rejects non-finite mcap", () => {
+  expect(sizingGuard(5, NaN, 100, cfg).ok).toBe(false);
+  expect(sizingGuard(5, Infinity, 100, cfg).ok).toBe(false);
+});

@@ -114,6 +114,21 @@ test("get_sizing returns a suggestion from wallet balance + config", async () =>
   expect(out.perPositionSol).toBe(1);
 });
 
+test("update_config rejects a non-number for a numeric key", async () => {
+  const ctx = makeTestContext();
+  const r = (await tools.update_config.handler(tc(ctx), { key: "slPct", value: "abc" })) as { success: boolean; error?: string };
+  expect(r.success).toBe(false);
+  // and the numeric key is unchanged (still the seeded default, not poisoned)
+  expect(typeof getConfig(db).slPct).toBe("number");
+});
+
+test("update_config rejects an invalid sizingMode value", async () => {
+  const ctx = makeTestContext();
+  const r = (await tools.update_config.handler(tc(ctx), { key: "sizingMode", value: "aggressive" })) as { success: boolean };
+  expect(r.success).toBe(false);
+  expect(getConfig(db).sizingMode).toBe("flat"); // unchanged
+});
+
 test("deploy_position refuses an oversized deploy (sizing guard), no chain call", async () => {
   const created = vi.fn();
   const ctx = makeTestContext({
