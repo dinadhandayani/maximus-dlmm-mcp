@@ -33,3 +33,13 @@ test("DEFAULT_CONFIG includes lowYieldGraceMinutes and it seeds", () => {
   seedDefaults(db);
   expect(getConfig(db).lowYieldGraceMinutes).toBe(60);
 });
+
+test("sizing defaults seed and sizingMode round-trips as a string", () => {
+  expect(DEFAULT_CONFIG.sizingMode).toBe("flat");
+  expect(DEFAULT_CONFIG.lowMcapMaxSol).toBe(40);
+  expect(DEFAULT_CONFIG.maxWalletFraction).toBe(0.5);
+  seedDefaults(db);
+  expect(getConfig(db).baseSizeSol).toBe(1);
+  setConfig(db, "sizingMode", "compound");
+  expect(getConfig(db).sizingMode).toBe("compound");
+});

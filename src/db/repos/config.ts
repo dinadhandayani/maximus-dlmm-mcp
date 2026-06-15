@@ -1,5 +1,7 @@
 import type { Database } from "better-sqlite3";
 
+export type SizingMode = "flat" | "compound";
+
 export interface RuntimeConfig {
   slPct: number;            // stop-loss trigger (negative pct)
   trailingDropPct: number;  // trailing TP drop from peak
@@ -10,6 +12,16 @@ export interface RuntimeConfig {
   lowYieldCooldownMs: number;
   repeatOorCooldownMs: number;
   guardianIntervalMs: number;
+  // ── sizing framework ──
+  sizingMode: SizingMode;       // flat per-position size, or compound (grow with bankroll)
+  baseSizeSol: number;          // flat per-position SOL
+  compoundFraction: number;     // compound per-position = walletSol * this
+  stage2MinSol: number;         // wallet >= this -> stage 2
+  stage3MinSol: number;         // wallet >= this -> stage 3
+  maxWalletFraction: number;    // hard cap: per-position <= walletSol * this
+  lowMcapThreshold: number;     // mcap below this is "low"
+  lowMcapMaxSol: number;        // hard cap for low-mcap positions
+  maxPositionSol: number;       // global hard cap
 }
 
 export const DEFAULT_CONFIG: RuntimeConfig = {
@@ -22,6 +34,15 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   lowYieldCooldownMs: 4 * 60 * 60 * 1000,
   repeatOorCooldownMs: 12 * 60 * 60 * 1000,
   guardianIntervalMs: 90 * 1000,
+  sizingMode: "flat",
+  baseSizeSol: 1,
+  compoundFraction: 0.1,
+  stage2MinSol: 10,
+  stage3MinSol: 100,
+  maxWalletFraction: 0.5,
+  lowMcapThreshold: 1_000_000,
+  lowMcapMaxSol: 40,
+  maxPositionSol: 100,
 };
 
 export function seedDefaults(db: Database): void {
