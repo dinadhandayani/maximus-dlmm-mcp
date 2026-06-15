@@ -55,3 +55,27 @@ test("http error returns empty array (no throw)", async () => {
   const ctx = makeTestContext({ fetchImpl });
   expect(await discoverPools(ctx, DEFAULT_SCREENING_CONFIG)).toEqual([]);
 });
+
+test("normalizes priceChangePct and priceTrend", async () => {
+  const raw = {
+    pool_address: "PoolA", name: "X-SOL", tvl: 50000, volume: 20000, fee_active_tvl_ratio: 0.1,
+    volatility: 0.2, dlmm_params: { bin_step: 100 }, base_token_holders: 1000, pool_type: "dlmm",
+    pool_price_change_pct: -42.5, price_trend: "down",
+    token_x: { address: "MintX", symbol: "X", market_cap: 500000, organic_score: 80 },
+    token_y: { organic_score: 90 },
+  };
+  const fetchImpl = vi.fn(async () => jsonResponse({ data: [raw] })) as unknown as typeof fetch;
+  const ctx = makeTestContext({ fetchImpl });
+  const pools = await discoverPools(ctx, DEFAULT_SCREENING_CONFIG);
+  expect(pools[0].priceChangePct).toBeCloseTo(-42.5);
+  expect(pools[0].priceTrend).toBe("down");
+});
+
+test("priceChangePct defaults to 0 and priceTrend to null when absent", async () => {
+  const raw = { pool_address: "PoolB", dlmm_params: { bin_step: 100 }, token_x: { address: "M" }, token_y: {} };
+  const fetchImpl = vi.fn(async () => jsonResponse({ data: [raw] })) as unknown as typeof fetch;
+  const ctx = makeTestContext({ fetchImpl });
+  const pools = await discoverPools(ctx, DEFAULT_SCREENING_CONFIG);
+  expect(pools[0].priceChangePct).toBe(0);
+  expect(pools[0].priceTrend).toBeNull();
+});

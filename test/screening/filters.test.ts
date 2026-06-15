@@ -10,6 +10,7 @@ const ok: ScreenPool = {
   quoteOrganic: 90, mcap: 500000, holders: 1000, launchpad: "pump.fun", dev: "DevA",
   createdAt: 1_000_000, hasCriticalWarnings: false, hasHighSupplyConcentration: false,
   hasHighSingleOwnership: false, quoteHasCriticalWarnings: false, poolType: "dlmm",
+  priceChangePct: 0, priceTrend: null,
 };
 
 const noEx: Exclusions = {

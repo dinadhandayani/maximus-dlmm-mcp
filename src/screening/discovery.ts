@@ -36,6 +36,8 @@ interface RawPool {
   quote_token_has_critical_warnings?: boolean;
   token_x?: RawToken;
   token_y?: RawToken;
+  pool_price_change_pct?: number;
+  price_trend?: string;
 }
 
 function normalize(r: RawPool): ScreenPool {
@@ -63,6 +65,8 @@ function normalize(r: RawPool): ScreenPool {
     hasHighSingleOwnership: r.base_token_has_high_single_ownership === true,
     quoteHasCriticalWarnings: r.quote_token_has_critical_warnings === true,
     poolType: r.pool_type ?? null,
+    priceChangePct: Number.isFinite(num(r.pool_price_change_pct)) ? num(r.pool_price_change_pct) : 0,
+    priceTrend: r.price_trend ?? null,
   };
 }
 

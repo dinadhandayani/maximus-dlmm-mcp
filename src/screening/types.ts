@@ -21,6 +21,8 @@ export interface ScreenPool {
   hasHighSingleOwnership: boolean;
   quoteHasCriticalWarnings: boolean;
   poolType: string | null;
+  priceChangePct: number;
+  priceTrend: string | null;
 }
 
 export interface Candidate extends ScreenPool {
