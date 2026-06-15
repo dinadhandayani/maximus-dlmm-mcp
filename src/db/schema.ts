@@ -1,0 +1,80 @@
+import type { Database } from "better-sqlite3";
+
+export const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS positions (
+  id TEXT PRIMARY KEY,
+  pool TEXT NOT NULL,
+  base_mint TEXT NOT NULL,
+  quote_mint TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  strategy TEXT NOT NULL,
+  bin_lower INTEGER NOT NULL,
+  bin_upper INTEGER NOT NULL,
+  deploy_amount_sol REAL NOT NULL,
+  deploy_params TEXT NOT NULL DEFAULT '{}',
+  peak_pnl_pct REAL NOT NULL DEFAULT 0,
+  deployed_at INTEGER NOT NULL,
+  closed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_positions_status ON positions(status);
+
+CREATE TABLE IF NOT EXISTS snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  position_id TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  pnl_pct REAL NOT NULL,
+  active_bin INTEGER NOT NULL,
+  in_range INTEGER NOT NULL,
+  fees_sol REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_snapshots_pos_ts ON snapshots(position_id, ts);
+
+CREATE TABLE IF NOT EXISTS decisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  pool TEXT,
+  position_id TEXT,
+  summary TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  metrics TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_decisions_ts ON decisions(ts);
+
+CREATE TABLE IF NOT EXISTS pool_memory (
+  pool TEXT PRIMARY KEY,
+  deploys INTEGER NOT NULL DEFAULT 0,
+  wins INTEGER NOT NULL DEFAULT 0,
+  losses INTEGER NOT NULL DEFAULT 0,
+  sum_pnl_pct REAL NOT NULL DEFAULT 0,
+  last_deploy_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS cooldowns (
+  pool TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL,
+  reason TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS config (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS token_blacklist (
+  mint TEXT PRIMARY KEY,
+  reason TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dev_blocklist (
+  wallet TEXT PRIMARY KEY,
+  reason TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+`;
+
+export function applySchema(db: Database): void {
+  db.exec(SCHEMA_SQL);
+}
