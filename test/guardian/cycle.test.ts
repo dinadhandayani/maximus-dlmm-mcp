@@ -1,0 +1,63 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import type { Database } from "better-sqlite3";
+import { openDb } from "../../src/db/open.js";
+import { insertPosition, getPosition } from "../../src/db/repos/positions.js";
+import { seedDefaults } from "../../src/db/repos/config.js";
+import { latestSnapshot } from "../../src/db/repos/snapshots.js";
+import { runGuardianCycle } from "../../src/guardian/cycle.js";
+import { createMutex } from "../../src/guardian/mutex.js";
+import { makeTestContext } from "../helpers/chain.js";
+import type { GuardianDeps } from "../../src/guardian/deps.js";
+import type { OnChainPosition } from "../../src/chain/types.js";
+
+let db: Database;
+beforeEach(() => {
+  db = openDb(":memory:");
+  seedDefaults(db);
+  insertPosition(db, { id: "pos1", pool: "PoolA", base_mint: "MintX", quote_mint: "So111", strategy: "spot", bin_lower: 90, bin_upper: 110, deploy_amount_sol: 1, deploy_params: { strategy: "spot", binsBelow: 10, binsAbove: 10, amountSol: 1 }, deployed_at: 0 });
+});
+
+function oc(over: Partial<OnChainPosition> = {}): OnChainPosition {
+  return { position: "pos1", pool: "PoolA", baseMint: "MintX", lowerBin: 90, upperBin: 110, activeBin: 100, inRange: true, baseAmount: 0, quoteAmount: 1, unclaimedFeeBase: 0, unclaimedFeeQuote: 0, currentValueSol: 1, ...over };
+}
+
+function deps(over: Partial<GuardianDeps> = {}): GuardianDeps {
+  return {
+    getOnChainPositions: vi.fn(async () => [oc()]),
+    getActiveBin: vi.fn(async () => ({ binId: 100, price: 1 })),
+    getPoolFeePerTvl24h: vi.fn(async () => 0.1),
+    closePosition: vi.fn(async () => ({ success: true, txs: ["SIG"] })),
+    deployPosition: vi.fn(async () => ({ success: true, position: "pos2", lowerBinId: 95, upperBinId: 115 })),
+    ...over,
+  } as GuardianDeps;
+}
+
+test("healthy position: snapshot recorded, stays open", async () => {
+  const ctx = makeTestContext({ dryRun: false });
+  await runGuardianCycle(ctx, db, createMutex(), deps(), 60_000);
+  expect(getPosition(db, "pos1")?.status).toBe("open");
+  expect(latestSnapshot(db, "pos1")?.in_range).toBe(1);
+});
+
+test("stop-loss: heavy loss triggers CLOSE", async () => {
+  const ctx = makeTestContext({ dryRun: false });
+  const d = deps({ getOnChainPositions: vi.fn(async () => [oc({ currentValueSol: 0.5 })]) });
+  await runGuardianCycle(ctx, db, createMutex(), d, 60_000);
+  expect(getPosition(db, "pos1")?.status).toBe("closed");
+  expect(d.closePosition).toHaveBeenCalledTimes(1);
+});
+
+test("on-chain position with no matching DB row is ignored", async () => {
+  const ctx = makeTestContext({ dryRun: false });
+  const d = deps({ getOnChainPositions: vi.fn(async () => [oc({ position: "ghost", currentValueSol: 0.1 })]) });
+  await runGuardianCycle(ctx, db, createMutex(), d, 60_000);
+  expect(getPosition(db, "pos1")?.status).toBe("open");
+  expect(d.closePosition).not.toHaveBeenCalled();
+});
+
+test("missing fee metric does not trigger LOW_YIELD (fail-safe)", async () => {
+  const ctx = makeTestContext({ dryRun: false });
+  const d = deps({ getPoolFeePerTvl24h: vi.fn(async () => null) });
+  await runGuardianCycle(ctx, db, createMutex(), d, 7_200_000);
+  expect(getPosition(db, "pos1")?.status).toBe("open");
+});
