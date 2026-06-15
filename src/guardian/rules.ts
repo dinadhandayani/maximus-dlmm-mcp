@@ -12,6 +12,21 @@ import type {
  * Rules are checked in fixed priority order; the first to fire wins.
  */
 export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
+  // Non-finite numeric state means upstream valuation is broken (e.g. divide-by-zero
+  // TVL or cost basis). Never silently STAY on garbage — every comparison below would
+  // evaluate false and a position that should force-close would ride to unbounded loss
+  // while the log says "all rules pass". Surface it so the guardian can alert/skip.
+  for (const [k, v] of Object.entries(s)) {
+    if (typeof v === "number" && !Number.isFinite(v)) {
+      return {
+        action: "STAY",
+        rule: null,
+        reason: `non-finite state: ${k}=${v}`,
+        metrics: { invalid: true },
+      };
+    }
+  }
+
   // 1. STOP_LOSS — hard floor on loss.
   if (s.pnlPct <= c.slPct) {
     return {
@@ -44,6 +59,8 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
   }
 
   // 4. LOW_YIELD — cull unproductive positions, but only after a grace period.
+  // LOW_YIELD uses exclusive `<`: a position earning exactly the threshold is acceptable
+  // and kept (the other rules fire at their boundary; this one intentionally does not).
   if (s.minutesOpen >= c.lowYieldGraceMinutes && s.feePerTvl24h < c.lowYieldThreshold) {
     return {
       action: "CLOSE",

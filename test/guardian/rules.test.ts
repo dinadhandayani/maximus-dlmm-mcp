@@ -121,3 +121,24 @@ test("STOP_LOSS and TRAILING_TP impose no cooldown", () => {
   expect(deriveCooldown("STOP_LOSS", { priorOorEvents: 5 }, cdCfg)).toBeNull();
   expect(deriveCooldown("TRAILING_TP", { priorOorEvents: 5 }, cdCfg)).toBeNull();
 });
+
+test("non-finite pnlPct does not silently report a clean STAY", () => {
+  const d = evaluateRules({ ...healthy, pnlPct: NaN }, cfg);
+  expect(d.metrics.invalid).toBe(true);
+  expect(d.reason).not.toBe("all rules pass");
+  expect(d.rule).toBeNull();
+});
+
+test("non-finite feePerTvl24h is flagged invalid, not a clean STAY", () => {
+  const d = evaluateRules({ ...healthy, feePerTvl24h: NaN, minutesOpen: 200 }, cfg);
+  expect(d.metrics.invalid).toBe(true);
+});
+
+test("Infinity input is handled deterministically without throwing", () => {
+  expect(() => evaluateRules({ ...healthy, feePerTvl24h: Infinity }, cfg)).not.toThrow();
+  expect(evaluateRules({ ...healthy, pnlPct: Infinity }, cfg).metrics.invalid).toBe(true);
+});
+
+test("LOW_YIELD does NOT fire exactly at threshold (exclusive <)", () => {
+  expect(evaluateRules({ ...healthy, feePerTvl24h: 0.05, minutesOpen: 200 }, cfg).action).toBe("STAY");
+});
