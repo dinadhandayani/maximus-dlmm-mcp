@@ -30,3 +30,8 @@ test("DRY_RUN rejects invalid values (fail-safe, no silent live mode)", () => {
 test("DRY_RUN absent defaults to true", () => {
   expect(parseEnv({ WALLET_PRIVATE_KEY: "a", RPC_URL: "u", MCP_AUTH_TOKEN: "t" }).DRY_RUN).toBe(true);
 });
+
+test("rejects placeholder MCP_AUTH_TOKEN", () => {
+  expect(() => parseEnv({ WALLET_PRIVATE_KEY: "a", RPC_URL: "u", MCP_AUTH_TOKEN: "change-me" })).toThrow();
+  expect(() => parseEnv({ WALLET_PRIVATE_KEY: "a", RPC_URL: "u", MCP_AUTH_TOKEN: "strong-random-token-123" })).not.toThrow();
+});

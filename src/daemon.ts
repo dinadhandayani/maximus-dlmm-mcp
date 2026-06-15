@@ -55,9 +55,14 @@ export function startDaemon(opts: StartDaemonOptions): DaemonHandle {
         return server;
       },
       { port: opts.port ?? opts.ctx.env.MCP_PORT, token: opts.token ?? opts.ctx.env.MCP_AUTH_TOKEN },
-    ).then((s) => {
-      httpServer = s;
-    });
+    )
+      .then((s) => {
+        httpServer = s;
+      })
+      .catch((e) => {
+        // eslint-disable-next-line no-console
+        console.error("MCP HTTP server failed to start:", e);
+      });
   }
 
   return {

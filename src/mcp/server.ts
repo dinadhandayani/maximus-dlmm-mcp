@@ -44,15 +44,20 @@ export async function startMcpHttpServer(
       return;
     }
     const server = buildServer();
-    // sessionIdGenerator: undefined → stateless mode (one transport per request)
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {
       void transport.close();
       void server.close();
     });
-    await server.connect(transport);
-    // handleRequest accepts optional 3rd parsedBody arg; we omit it (body not pre-parsed)
-    await transport.handleRequest(req, res);
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res);
+    } catch {
+      if (!res.headersSent) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "internal" }));
+      }
+    }
   });
   await new Promise<void>((resolve) => httpServer.listen(opts.port, opts.host ?? "127.0.0.1", resolve));
   return httpServer;

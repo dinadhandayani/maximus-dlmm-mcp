@@ -7,7 +7,12 @@ const EnvSchema = z.object({
   HELIUS_API_KEY: z.string().optional(),
   JUPITER_API_KEY: z.string().optional(),
   MCP_PORT: z.coerce.number().int().positive().default(8080),
-  MCP_AUTH_TOKEN: z.string().min(1),
+  MCP_AUTH_TOKEN: z
+    .string()
+    .min(1)
+    .refine((v) => !["change-me", "changeme", "secret", "password", "token", "placeholder"].includes(v.toLowerCase()), {
+      message: "MCP_AUTH_TOKEN is a placeholder — set a strong token before running",
+    }),
   DB_PATH: z.string().default("./maximus.db"),
   DRY_RUN: z
     .enum(["true", "false"])
