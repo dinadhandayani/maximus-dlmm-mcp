@@ -61,3 +61,25 @@ test("missing fee metric does not trigger LOW_YIELD (fail-safe)", async () => {
   await runGuardianCycle(ctx, db, createMutex(), d, 7_200_000);
   expect(getPosition(db, "pos1")?.status).toBe("open");
 });
+
+test("getActiveBin failure does NOT close a base-heavy in-range position (no false stop-loss)", async () => {
+  const ctx = makeTestContext({ dryRun: false });
+  // base-heavy position; if base were valued at 0 this reads ~-100% and would stop-loss.
+  const d = deps({
+    getActiveBin: vi.fn(async () => { throw new Error("rpc down"); }),
+    getOnChainPositions: vi.fn(async (_ctx: unknown, opts: { priceResolver?: (p: string, b: number) => Promise<number> }) => {
+      const price = opts.priceResolver ? await opts.priceResolver("PoolA", 100) : 0;
+      return [oc({ baseAmount: 100, quoteAmount: 0, currentValueSol: 0 + 100 * price, inRange: true })];
+    }) as any,
+  });
+  await runGuardianCycle(ctx, db, createMutex(), d, 60_000);
+  expect(getPosition(db, "pos1")?.status).toBe("open"); // NOT closed
+  expect(d.closePosition).not.toHaveBeenCalled();
+});
+
+test("dry-run cycle: stop-loss decision logged but position not closed", async () => {
+  const ctx = makeTestContext({ dryRun: true });
+  const d = deps({ getOnChainPositions: vi.fn(async () => [oc({ currentValueSol: 0.5 })]), closePosition: vi.fn(async () => ({ success: true, dryRun: true })) });
+  await runGuardianCycle(ctx, db, createMutex(), d, 60_000);
+  expect(getPosition(db, "pos1")?.status).toBe("open"); // dry-run: not mutated
+});

@@ -1,4 +1,7 @@
-/** A minimal async mutex: serializes runExclusive callbacks via a promise chain. */
+/**
+ * A minimal async mutex: serializes runExclusive callbacks via a promise chain.
+ * NOT re-entrant: calling runExclusive from inside a runExclusive callback deadlocks.
+ */
 export interface Mutex {
   runExclusive<T>(fn: () => Promise<T>): Promise<T>;
 }

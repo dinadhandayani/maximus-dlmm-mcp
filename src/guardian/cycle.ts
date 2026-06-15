@@ -28,14 +28,17 @@ export async function runGuardianCycle(
   if (open.length === 0) return;
 
   const priceCache = new Map<string, number>();
+  const unresolvedPools = new Set<string>();
   const priceResolver = async (pool: string): Promise<number> => {
     if (priceCache.has(pool)) return priceCache.get(pool) as number;
     let price = 0;
     try {
-      price = (await deps.getActiveBin(ctx, pool)).price;
+      const bin = await deps.getActiveBin(ctx, pool);
+      price = bin.price > 0 ? bin.price : 0;
     } catch {
       price = 0;
     }
+    if (price <= 0) unresolvedPools.add(pool);
     priceCache.set(pool, price);
     return price;
   };
@@ -51,6 +54,10 @@ export async function runGuardianCycle(
   for (const position of open) {
     const oc = byId.get(position.id);
     if (!oc) continue;
+
+    // Price unresolved → base side cannot be valued → skip rather than act on a
+    // fabricated loss (a transient getActiveBin failure must never trip stop-loss).
+    if (oc.baseAmount > 0 && unresolvedPools.has(position.pool)) continue;
 
     let feePerTvl24h: number;
     try {
