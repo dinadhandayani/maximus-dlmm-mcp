@@ -17,6 +17,8 @@ import { recordDeploy } from "../db/repos/poolMemory.js";
 import { appendDecision, recentDecisions } from "../db/repos/decisions.js";
 import { getConfig, setConfig, DEFAULT_CONFIG, type RuntimeConfig } from "../db/repos/config.js";
 import { blacklistAdd, blacklistRemove, blocklistAdd, blocklistRemove } from "../db/repos/lists.js";
+import { STRATEGIES } from "../strategy/catalog.js";
+import { suggestSizing } from "../strategy/sizing.js";
 
 export interface ToolContext {
   ctx: ChainContext;
@@ -100,15 +102,43 @@ export function buildTools(): Record<string, ToolDef> {
       inputSchema: {},
       handler: async (t) => getConfig(t.db),
     },
+    get_strategies: {
+      description: "The strategy catalog: named LP strategies with stage, entry signals, and deploy recipe.",
+      inputSchema: { executableOnly: z.boolean().optional() },
+      handler: async (_t, a) => (a.executableOnly ? STRATEGIES.filter((s) => s.executableNow) : STRATEGIES),
+    },
+    get_sizing: {
+      description: "Suggested capital stage + per-position SOL size for the wallet and configured sizing mode.",
+      inputSchema: {},
+      handler: async (t) => {
+        const cfg = getConfig(t.db);
+        let walletSol = 0;
+        try {
+          walletSol = (await getWalletBalances(t.ctx)).solBalance;
+        } catch {
+          walletSol = 0;
+        }
+        const suggestion = suggestSizing(walletSol, cfg);
+        return {
+          ...suggestion,
+          caps: {
+            maxWalletFraction: cfg.maxWalletFraction,
+            lowMcapThreshold: cfg.lowMcapThreshold,
+            lowMcapMaxSol: cfg.lowMcapMaxSol,
+            maxPositionSol: cfg.maxPositionSol,
+          },
+        };
+      },
+    },
 
     // ── Config / state ──
     update_config: {
-      description: "Update one runtime config key (e.g. slPct, trailingDropPct, oorWaitMinutes).",
-      inputSchema: { key: z.string(), value: z.number() },
+      description: "Update one runtime config key (e.g. slPct, sizingMode, oorWaitMinutes).",
+      inputSchema: { key: z.string(), value: z.union([z.number(), z.string()]) },
       handler: async (t, a) => {
         const key = a.key as string;
         if (!(key in DEFAULT_CONFIG)) return { success: false, error: `unknown config key: ${key}` };
-        setConfig(t.db, key as keyof RuntimeConfig, a.value as number);
+        setConfig(t.db, key as keyof RuntimeConfig, a.value as RuntimeConfig[keyof RuntimeConfig]);
         return { success: true, key, value: a.value };
       },
     },

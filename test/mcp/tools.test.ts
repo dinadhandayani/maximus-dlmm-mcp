@@ -83,3 +83,29 @@ test("close_position infers pool/baseMint from the DB row", async () => {
   expect(res.success).toBe(true);
   expect(recentDecisions(db, 5)[0].action).toBe("close_position");
 });
+
+test("get_strategies returns the catalog and filters executableOnly", async () => {
+  const ctx = makeTestContext();
+  const all = (await tools.get_strategies.handler(tc(ctx), {})) as { id: string }[];
+  expect(all.length).toBe(6);
+  const exec = (await tools.get_strategies.handler(tc(ctx), { executableOnly: true })) as { id: string }[];
+  expect(exec.map((s) => s.id).sort()).toEqual(["retrace_bid_ask", "spot_on_dump", "spot_wide", "tight_range_spot"]);
+});
+
+test("update_config accepts the string sizingMode", async () => {
+  const ctx = makeTestContext();
+  await tools.update_config.handler(tc(ctx), { key: "sizingMode", value: "compound" });
+  expect(getConfig(db).sizingMode).toBe("compound");
+  await tools.update_config.handler(tc(ctx), { key: "slPct", value: -30 });
+  expect(getConfig(db).slPct).toBe(-30);
+});
+
+test("get_sizing returns a suggestion from wallet balance + config", async () => {
+  const ctx = makeTestContext({
+    connection: { getBalance: async () => 50_000_000_000, getParsedTokenAccountsByOwner: async () => ({ value: [] }) } as any,
+  });
+  const out = (await tools.get_sizing.handler(tc(ctx), {})) as { stage: number; walletSol: number; perPositionSol: number };
+  expect(out.walletSol).toBeCloseTo(50);
+  expect(out.stage).toBe(2);
+  expect(out.perPositionSol).toBe(1);
+});
