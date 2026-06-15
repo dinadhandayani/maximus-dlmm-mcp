@@ -36,7 +36,7 @@ test("live swap: requests order, signs, executes, returns signature", async () =
     return { ok: true, json: async () => ({ status: "Succeeded", signature: "SIG123", inputAmountResult: 5, outputAmountResult: 9 }) } as any;
   });
 
-  const out = await swapToken(ctx, { inputMint: "MintBxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", outputMint: SOL_MINT, amount: 5 });
+  const out = await swapToken(ctx, { inputMint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", outputMint: SOL_MINT, amount: 5 });
   expect(out.success).toBe(true);
   expect(out.tx).toBe("SIG123");
   expect(out.amountOut).toBe(9);

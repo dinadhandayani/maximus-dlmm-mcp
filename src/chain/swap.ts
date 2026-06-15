@@ -37,7 +37,7 @@ export async function swapToken(ctx: ChainContext, args: SwapArgs): Promise<Swap
 
   let decimals = 9;
   if (inputMint !== SOL_MINT) {
-    const info = await ctx.connection.getParsedAccountInfo(inputMint as unknown as PublicKey);
+    const info = await ctx.connection.getParsedAccountInfo(new PublicKey(inputMint));
     const parsed = (info.value?.data as { parsed?: { info?: { decimals?: number } } } | undefined)?.parsed;
     decimals = parsed?.info?.decimals ?? 9;
   }
