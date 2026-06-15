@@ -73,7 +73,7 @@ Each module has one purpose, a typed interface, and explicit dependencies.
 |--------|---------|-----------|
 | `db/` | SQLite schema + typed repositories. Persistence only. | — |
 | `chain/` | DLMM lifecycle (deploy/close/claim/active-bin/pnl), wallet balances, Jupiter swap, RPC. On-chain I/O. 5-min pools cache + inflight dedup (ported pattern). | config |
-| `screening/` | Pool discovery, hard filters, scoring formula, token research (info/holders/narrative). Read-only. | chain, db |
+| `screening/` | Pool discovery, hard filters (incl. active-cooldown exclusion), scoring formula, token research (info/holders/narrative). Read-only. | chain, db |
 | `guardian/` | Rule engine (pure functions), scheduler (interval timers), on-chain executor. Deterministic management. | chain, db, config |
 | `mcp/` | Tool definitions, handlers, HTTP/SSE transport, auth. Harness interface. | chain, screening, db, config |
 | `config/` | Typed config load + validation; `.env` secrets. | — |
@@ -87,7 +87,9 @@ All write tools acquire the execution mutex and append a row to `decisions`.
 - `list_positions` — open positions with live PnL/range status.
 - `get_position` — single position detail.
 - `get_wallet_balance` — SOL + token balances.
-- `screen_pools` — discovery + hard filters + scoring → ranked candidate list.
+- `screen_pools` — discovery + hard filters + scoring → ranked candidate list. **Pools with an
+  active cooldown (per `cooldowns` table) are excluded** before scoring, so the harness never
+  sees a token currently on cooldown.
 - `get_pool` — pool detail.
 - `get_active_bin` — current active bin for a pool.
 - `get_pool_memory` — per-pool deploy history, trend, cooldown status.
