@@ -1,0 +1,29 @@
+import { beforeEach, expect, test } from "vitest";
+import type { Database } from "better-sqlite3";
+import { openDb } from "../../../src/db/open.js";
+import { seedDefaults, getConfig, setConfig, DEFAULT_CONFIG } from "../../../src/db/repos/config.js";
+
+let db: Database;
+beforeEach(() => {
+  db = openDb(":memory:");
+});
+
+test("seedDefaults populates all defaults", () => {
+  seedDefaults(db);
+  const cfg = getConfig(db);
+  expect(cfg.slPct).toBe(DEFAULT_CONFIG.slPct);
+  expect(cfg.oorWaitMinutes).toBe(DEFAULT_CONFIG.oorWaitMinutes);
+});
+
+test("seedDefaults does not overwrite existing values", () => {
+  seedDefaults(db);
+  setConfig(db, "slPct", -30);
+  seedDefaults(db);
+  expect(getConfig(db).slPct).toBe(-30);
+});
+
+test("setConfig overrides a single key", () => {
+  seedDefaults(db);
+  setConfig(db, "trailingDropPct", 9);
+  expect(getConfig(db).trailingDropPct).toBe(9);
+});
