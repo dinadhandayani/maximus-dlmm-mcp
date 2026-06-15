@@ -1,0 +1,85 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import type { Database } from "better-sqlite3";
+import { openDb } from "../../src/db/open.js";
+import { seedDefaults, getConfig } from "../../src/db/repos/config.js";
+import { getPosition } from "../../src/db/repos/positions.js";
+import { isBlacklisted } from "../../src/db/repos/lists.js";
+import { recentDecisions } from "../../src/db/repos/decisions.js";
+import { buildTools } from "../../src/mcp/tools.js";
+import { createMutex } from "../../src/guardian/mutex.js";
+import { makeTestContext } from "../helpers/chain.js";
+import type { ChainContext } from "../../src/chain/context.js";
+
+let db: Database;
+let tools: ReturnType<typeof buildTools>;
+beforeEach(() => {
+  db = openDb(":memory:");
+  seedDefaults(db);
+  tools = buildTools();
+});
+
+function tc(ctx: ChainContext) {
+  return { ctx, db, mutex: createMutex() };
+}
+
+test("registry exposes the expected tool names", () => {
+  const names = Object.keys(tools);
+  for (const n of ["screen_pools", "list_positions", "get_wallet_balance", "get_active_bin", "get_token_info", "get_token_narrative", "get_recent_decisions", "get_config", "update_config", "deploy_position", "close_position", "claim_fees", "swap_token", "blacklist_add", "blacklist_remove", "blocklist_add", "blocklist_remove"]) {
+    expect(names).toContain(n);
+  }
+});
+
+test("update_config sets a known key and rejects unknown", async () => {
+  const ctx = makeTestContext();
+  await tools.update_config.handler(tc(ctx), { key: "slPct", value: -30 });
+  expect(getConfig(db).slPct).toBe(-30);
+  const bad = await tools.update_config.handler(tc(ctx), { key: "nope", value: 1 }) as { success: boolean };
+  expect(bad.success).toBe(false);
+});
+
+test("blacklist_add adds the mint", async () => {
+  const ctx = makeTestContext();
+  await tools.blacklist_add.handler(tc(ctx), { mint: "MintX", reason: "rug" });
+  expect(isBlacklisted(db, "MintX")).toBe(true);
+});
+
+test("deploy_position runs deploy, inserts position, logs harness decision", async () => {
+  const sdk = {
+    DLMM: { create: async () => ({
+      lbPair: { binStep: 25, tokenXMint: { toString: () => "MintX" }, tokenYMint: { toString: () => "So111" } },
+      getActiveBin: async () => ({ binId: 100, price: "1" }),
+      fromPricePerLamport: (n: number) => n,
+      initializePositionAndAddLiquidityByStrategy: vi.fn(async () => ({})),
+    }), getAllLbPairPositionsByUser: async () => new Map() },
+    StrategyType: { Spot: 0, Curve: 1, BidAsk: 2 },
+    getBinIdFromPrice: () => 0,
+    getPriceOfBinByBinId: () => ({ toString: () => "0" }),
+    getBinArrayKeysCoverage: () => [{}],
+    getBinArrayIndexesCoverage: () => [],
+    BIN_ARRAY_FEE: 0.071,
+  } as any;
+  const ctx2 = makeTestContext({
+    dryRun: false,
+    sdk,
+    connection: { getMultipleAccountsInfo: vi.fn(async () => [{ data: [] }]) } as any,
+    sendTx: vi.fn(async () => "SIG"),
+  });
+  const res = (await tools.deploy_position.handler(tc(ctx2), {
+    poolAddress: "9zVTizXqYsvW5krytQgeMhDyGNb7KnMW9kDF7ooS2ndC",
+    baseMint: "MintX", strategy: "spot", amountSol: 1, binsBelow: 10, binsAbove: 10,
+  })) as { success: boolean; position?: string };
+  expect(res.success).toBe(true);
+  expect(res.position).toBeTruthy();
+  expect(getPosition(db, res.position!)?.status).toBe("open");
+  expect(recentDecisions(db, 5)[0].action).toBe("deploy_position");
+  expect(recentDecisions(db, 5)[0].actor).toBe("harness");
+});
+
+test("close_position infers pool/baseMint from the DB row", async () => {
+  const ctx = makeTestContext({ dryRun: true });
+  const { insertPosition } = await import("../../src/db/repos/positions.js");
+  insertPosition(db, { id: "pos1", pool: "PoolA", base_mint: "MintX", quote_mint: "So111", strategy: "spot", bin_lower: 90, bin_upper: 110, deploy_amount_sol: 1, deploy_params: {}, deployed_at: 0 });
+  const res = (await tools.close_position.handler(tc(ctx), { positionAddress: "pos1" })) as { success: boolean; dryRun?: boolean };
+  expect(res.success).toBe(true);
+  expect(recentDecisions(db, 5)[0].action).toBe("close_position");
+});

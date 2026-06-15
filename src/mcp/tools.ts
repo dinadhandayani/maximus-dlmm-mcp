@@ -1,0 +1,224 @@
+import { z } from "zod";
+import type { Database } from "better-sqlite3";
+import type { ChainContext } from "../chain/context.js";
+import { SOL_MINT } from "../chain/context.js";
+import type { Mutex } from "../guardian/mutex.js";
+import { getWalletBalances } from "../chain/balances.js";
+import { getActiveBin } from "../chain/activeBin.js";
+import { getOnChainPositions } from "../chain/positions.js";
+import { deployPosition } from "../chain/deploy.js";
+import { closePosition } from "../chain/close.js";
+import { claimFees } from "../chain/claim.js";
+import { swapToken } from "../chain/swap.js";
+import { screenPools } from "../screening/screen.js";
+import { getTokenInfo, getTokenNarrative } from "../screening/token.js";
+import { listOpenPositions, getPosition, insertPosition, closePosition as dbClosePosition } from "../db/repos/positions.js";
+import { recordDeploy } from "../db/repos/poolMemory.js";
+import { appendDecision, recentDecisions } from "../db/repos/decisions.js";
+import { getConfig, setConfig, DEFAULT_CONFIG, type RuntimeConfig } from "../db/repos/config.js";
+import { blacklistAdd, blacklistRemove, blocklistAdd, blocklistRemove } from "../db/repos/lists.js";
+
+export interface ToolContext {
+  ctx: ChainContext;
+  db: Database;
+  mutex: Mutex;
+}
+
+export interface ToolDef {
+  description: string;
+  inputSchema: z.ZodRawShape;
+  handler: (tc: ToolContext, args: Record<string, unknown>) => Promise<unknown>;
+}
+
+const STRATEGY = z.enum(["spot", "curve", "bid_ask"]);
+
+/** Build the MCP tool registry. Read tools call directly; write tools run under
+ *  the shared mutex and log an actor:"harness" decision. */
+export function buildTools(): Record<string, ToolDef> {
+  return {
+    // ── Read / research ──
+    screen_pools: {
+      description: "Discover and rank candidate DLMM pools (excludes held/cooldown/blacklisted).",
+      inputSchema: { limit: z.number().int().positive().max(50).optional() },
+      handler: (t, a) => screenPools(t.ctx, t.db, { limit: a.limit as number | undefined }),
+    },
+    list_positions: {
+      description: "List open positions with current on-chain value and PnL%.",
+      inputSchema: {},
+      handler: async (t) => {
+        const open = listOpenPositions(t.db);
+        const priceCache = new Map<string, number>();
+        const onChain = await getOnChainPositions(t.ctx, {
+          priceResolver: async (pool: string) => {
+            if (priceCache.has(pool)) return priceCache.get(pool) as number;
+            let p = 0;
+            try { p = (await getActiveBin(t.ctx, pool)).price; } catch { p = 0; }
+            priceCache.set(pool, p);
+            return p;
+          },
+        });
+        const byId = new Map(onChain.map((p) => [p.position, p]));
+        return open.map((pos) => {
+          const oc = byId.get(pos.id);
+          const value = oc ? oc.currentValueSol + oc.unclaimedFeeQuote : 0;
+          const pnlPct = pos.deploy_amount_sol > 0 && oc ? ((value - pos.deploy_amount_sol) / pos.deploy_amount_sol) * 100 : null;
+          return {
+            position: pos.id, pool: pos.pool, baseMint: pos.base_mint, strategy: pos.strategy,
+            deployAmountSol: pos.deploy_amount_sol,
+            inRange: oc?.inRange ?? null, currentValueSol: oc?.currentValueSol ?? null, pnlPct,
+          };
+        });
+      },
+    },
+    get_wallet_balance: {
+      description: "SOL + SPL token balances of the managed wallet.",
+      inputSchema: {},
+      handler: (t) => getWalletBalances(t.ctx),
+    },
+    get_active_bin: {
+      description: "Current active bin + price for a pool.",
+      inputSchema: { poolAddress: z.string() },
+      handler: (t, a) => getActiveBin(t.ctx, a.poolAddress as string),
+    },
+    get_token_info: {
+      description: "Jupiter token research (mcap, holders, organic score, audit bot/top-holder %).",
+      inputSchema: { query: z.string() },
+      handler: (t, a) => getTokenInfo(t.ctx, a.query as string),
+    },
+    get_token_narrative: {
+      description: "ChainInsight narrative for a token mint.",
+      inputSchema: { mint: z.string() },
+      handler: (t, a) => getTokenNarrative(t.ctx, a.mint as string),
+    },
+    get_recent_decisions: {
+      description: "Recent guardian/harness decisions (audit log).",
+      inputSchema: { limit: z.number().int().positive().max(100).optional() },
+      handler: async (t, a) => recentDecisions(t.db, (a.limit as number | undefined) ?? 20),
+    },
+    get_config: {
+      description: "Current runtime config (guardian thresholds, etc.).",
+      inputSchema: {},
+      handler: async (t) => getConfig(t.db),
+    },
+
+    // ── Config / state ──
+    update_config: {
+      description: "Update one runtime config key (e.g. slPct, trailingDropPct, oorWaitMinutes).",
+      inputSchema: { key: z.string(), value: z.number() },
+      handler: async (t, a) => {
+        const key = a.key as string;
+        if (!(key in DEFAULT_CONFIG)) return { success: false, error: `unknown config key: ${key}` };
+        setConfig(t.db, key as keyof RuntimeConfig, a.value as number);
+        return { success: true, key, value: a.value };
+      },
+    },
+    blacklist_add: {
+      description: "Blacklist a token mint (excluded from screening).",
+      inputSchema: { mint: z.string(), reason: z.string().optional() },
+      handler: async (t, a) => { blacklistAdd(t.db, a.mint as string, (a.reason as string) ?? "", Date.now()); return { success: true }; },
+    },
+    blacklist_remove: {
+      description: "Remove a token mint from the blacklist.",
+      inputSchema: { mint: z.string() },
+      handler: async (t, a) => { blacklistRemove(t.db, a.mint as string); return { success: true }; },
+    },
+    blocklist_add: {
+      description: "Blocklist a deployer wallet (excluded from screening).",
+      inputSchema: { wallet: z.string(), reason: z.string().optional() },
+      handler: async (t, a) => { blocklistAdd(t.db, a.wallet as string, (a.reason as string) ?? "", Date.now()); return { success: true }; },
+    },
+    blocklist_remove: {
+      description: "Remove a deployer wallet from the blocklist.",
+      inputSchema: { wallet: z.string() },
+      handler: async (t, a) => { blocklistRemove(t.db, a.wallet as string); return { success: true }; },
+    },
+
+    // ── Write / lifecycle (mutex + audit) ──
+    deploy_position: {
+      description: "Open a DLMM position around the active bin and add SOL liquidity.",
+      inputSchema: {
+        poolAddress: z.string(), baseMint: z.string(), strategy: STRATEGY.default("spot"),
+        amountSol: z.number().positive(), binsBelow: z.number().int().nonnegative().default(10),
+        binsAbove: z.number().int().nonnegative().default(10), reason: z.string().optional(),
+      },
+      handler: (t, a) =>
+        t.mutex.runExclusive(async () => {
+          const now = Date.now();
+          const res = await deployPosition(t.ctx, {
+            poolAddress: a.poolAddress as string, strategy: a.strategy as "spot" | "curve" | "bid_ask",
+            amountSol: a.amountSol as number, binsBelow: a.binsBelow as number, binsAbove: a.binsAbove as number,
+          });
+          if (res.success && res.position && !t.ctx.dryRun) {
+            insertPosition(t.db, {
+              id: res.position, pool: a.poolAddress as string, base_mint: a.baseMint as string, quote_mint: SOL_MINT,
+              strategy: a.strategy as string, bin_lower: res.lowerBinId ?? 0, bin_upper: res.upperBinId ?? 0,
+              deploy_amount_sol: a.amountSol as number,
+              deploy_params: { strategy: a.strategy, binsBelow: a.binsBelow, binsAbove: a.binsAbove, amountSol: a.amountSol },
+              deployed_at: now,
+            });
+            recordDeploy(t.db, a.poolAddress as string, now);
+          }
+          appendDecision(t.db, {
+            ts: now, actor: "harness", action: "deploy_position", pool: a.poolAddress as string,
+            position_id: res.position ?? null, summary: res.success ? "deployed" : "deploy failed",
+            reason: (a.reason as string) ?? "", metrics: { amountSol: a.amountSol as number, dryRun: t.ctx.dryRun, success: res.success },
+          });
+          return res;
+        }),
+    },
+    close_position: {
+      description: "Close a position (remove liquidity + claim) and swap base→SOL.",
+      inputSchema: { positionAddress: z.string(), poolAddress: z.string().optional(), baseMint: z.string().optional(), reason: z.string().optional() },
+      handler: (t, a) =>
+        t.mutex.runExclusive(async () => {
+          const now = Date.now();
+          const row = getPosition(t.db, a.positionAddress as string);
+          const pool = (a.poolAddress as string) ?? row?.pool;
+          const baseMint = (a.baseMint as string) ?? row?.base_mint;
+          if (!pool || !baseMint) return { success: false, error: "unknown pool/baseMint; pass poolAddress and baseMint" };
+          const res = await closePosition(t.ctx, { positionAddress: a.positionAddress as string, poolAddress: pool, baseMint });
+          if (res.success && !t.ctx.dryRun) dbClosePosition(t.db, a.positionAddress as string, now);
+          appendDecision(t.db, {
+            ts: now, actor: "harness", action: "close_position", pool, position_id: a.positionAddress as string,
+            summary: res.success ? "closed" : "close failed", reason: (a.reason as string) ?? "",
+            metrics: { dryRun: t.ctx.dryRun, success: res.success },
+          });
+          return res;
+        }),
+    },
+    claim_fees: {
+      description: "Claim accrued fees for a position.",
+      inputSchema: { positionAddress: z.string(), poolAddress: z.string().optional() },
+      handler: (t, a) =>
+        t.mutex.runExclusive(async () => {
+          const now = Date.now();
+          const row = getPosition(t.db, a.positionAddress as string);
+          const pool = (a.poolAddress as string) ?? row?.pool;
+          if (!pool) return { success: false, error: "unknown pool; pass poolAddress" };
+          const res = await claimFees(t.ctx, { positionAddress: a.positionAddress as string, poolAddress: pool });
+          appendDecision(t.db, {
+            ts: now, actor: "harness", action: "claim_fees", pool, position_id: a.positionAddress as string,
+            summary: res.success ? "claimed" : "claim failed", reason: "", metrics: { dryRun: t.ctx.dryRun, success: res.success },
+          });
+          return res;
+        }),
+    },
+    swap_token: {
+      description: "Swap one token for another via Jupiter.",
+      inputSchema: { inputMint: z.string(), outputMint: z.string(), amount: z.number().positive(), slippageBps: z.number().int().optional() },
+      handler: (t, a) =>
+        t.mutex.runExclusive(async () => {
+          const res = await swapToken(t.ctx, {
+            inputMint: a.inputMint as string, outputMint: a.outputMint as string,
+            amount: a.amount as number, slippageBps: a.slippageBps as number | undefined,
+          });
+          appendDecision(t.db, {
+            ts: Date.now(), actor: "harness", action: "swap_token", pool: null, position_id: null,
+            summary: res.success ? "swapped" : "swap failed", reason: "",
+            metrics: { amount: a.amount as number, dryRun: t.ctx.dryRun, success: res.success },
+          });
+          return res;
+        }),
+    },
+  };
+}
