@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { evaluateRules } from "../../src/guardian/rules.js";
-import type { PositionState, RuleConfig } from "../../src/guardian/types.js";
+import { evaluateRules, deriveCooldown } from "../../src/guardian/rules.js";
+import type { PositionState, RuleConfig, CooldownConfig } from "../../src/guardian/types.js";
 
 const cfg: RuleConfig = {
   slPct: -20,
@@ -95,4 +95,29 @@ test("decision carries reason and metrics", () => {
   const d = evaluateRules({ ...healthy, pnlPct: -30 }, cfg);
   expect(d.reason.length).toBeGreaterThan(0);
   expect(d.metrics.pnlPct).toBe(-30);
+});
+
+const cdCfg: CooldownConfig = {
+  lowYieldCooldownMs: 4 * 60 * 60 * 1000,
+  repeatOorCooldownMs: 12 * 60 * 60 * 1000,
+};
+
+test("LOW_YIELD yields a low_yield cooldown", () => {
+  const cd = deriveCooldown("LOW_YIELD", { priorOorEvents: 0 }, cdCfg);
+  expect(cd).toEqual({ ms: cdCfg.lowYieldCooldownMs, reason: "low_yield" });
+});
+
+test("OUT_OF_RANGE imposes no cooldown for the first two events", () => {
+  expect(deriveCooldown("OUT_OF_RANGE", { priorOorEvents: 0 }, cdCfg)).toBeNull();
+  expect(deriveCooldown("OUT_OF_RANGE", { priorOorEvents: 1 }, cdCfg)).toBeNull();
+});
+
+test("OUT_OF_RANGE imposes repeat_oor cooldown on the third event", () => {
+  const cd = deriveCooldown("OUT_OF_RANGE", { priorOorEvents: 2 }, cdCfg);
+  expect(cd).toEqual({ ms: cdCfg.repeatOorCooldownMs, reason: "repeat_oor" });
+});
+
+test("STOP_LOSS and TRAILING_TP impose no cooldown", () => {
+  expect(deriveCooldown("STOP_LOSS", { priorOorEvents: 5 }, cdCfg)).toBeNull();
+  expect(deriveCooldown("TRAILING_TP", { priorOorEvents: 5 }, cdCfg)).toBeNull();
 });

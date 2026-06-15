@@ -55,3 +55,26 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
 
   return { action: "STAY", rule: null, reason: "all rules pass", metrics: {} };
 }
+
+/**
+ * Derive the cooldown to apply to a pool after the guardian executes `rule`.
+ * `priorOorEvents` is how many OUT_OF_RANGE events the pool has already had
+ * (this evaluation makes it priorOorEvents + 1). Returns null for no cooldown.
+ */
+export function deriveCooldown(
+  rule: RuleType,
+  ctx: { priorOorEvents: number },
+  c: CooldownConfig,
+): CooldownSpec | null {
+  if (rule === "LOW_YIELD") {
+    return { ms: c.lowYieldCooldownMs, reason: "low_yield" };
+  }
+  if (rule === "OUT_OF_RANGE") {
+    const totalOor = ctx.priorOorEvents + 1;
+    if (totalOor >= 3) {
+      return { ms: c.repeatOorCooldownMs, reason: "repeat_oor" };
+    }
+    return null;
+  }
+  return null; // STOP_LOSS, TRAILING_TP
+}
