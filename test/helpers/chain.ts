@@ -23,6 +23,9 @@ export function makeTestContext(overrides: Partial<ChainContext> = {}): ChainCon
     StrategyType: { Spot: 0, Curve: 1, BidAsk: 2 },
     getBinIdFromPrice: () => 0,
     getPriceOfBinByBinId: () => ({ toString: () => "0" }),
+    getBinArrayIndexesCoverage: () => [],
+    getBinArrayKeysCoverage: () => [],
+    BIN_ARRAY_FEE: 0.071,
   } as unknown as DlmmSdk;
   return {
     connection: {} as unknown as Connection,
@@ -34,6 +37,9 @@ export function makeTestContext(overrides: Partial<ChainContext> = {}): ChainCon
     fetchImpl: (async () => {
       throw new Error("fetchImpl not stubbed");
     }) as unknown as typeof fetch,
+    sendTx: (async () => {
+      throw new Error("sendTx not stubbed");
+    }) as ChainContext["sendTx"],
     ...overrides,
   };
 }

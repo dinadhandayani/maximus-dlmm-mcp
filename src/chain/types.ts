@@ -1,4 +1,5 @@
-import type { Connection, PublicKey } from "@solana/web3.js";
+import type { Connection, PublicKey, Transaction } from "@solana/web3.js";
+import type BN from "bn.js";
 
 /** Anything BN-like: we only ever read it as a string then Number() it. */
 export interface BNLike {
@@ -22,6 +23,18 @@ export interface DlmmPool {
   };
   getActiveBin(): Promise<ActiveBinRaw>;
   fromPricePerLamport(price: number): number;
+  getPosition(positionPubKey: PublicKey): Promise<PositionAccount>;
+  initializePositionAndAddLiquidityByStrategy(params: AddLiquidityParams): Promise<Transaction>;
+  addLiquidityByStrategyChunkable(params: AddLiquidityParams): Promise<Transaction | Transaction[]>;
+  createExtendedEmptyPosition(
+    minBinId: number,
+    maxBinId: number,
+    positionPubKey: PublicKey,
+    owner: PublicKey,
+  ): Promise<Transaction | Transaction[]>;
+  removeLiquidity(params: RemoveLiquidityParams): Promise<Transaction | Transaction[]>;
+  closePosition(params: { owner: PublicKey; position: { publicKey: PublicKey } }): Promise<Transaction>;
+  claimSwapFee(params: { owner: PublicKey; position: PositionAccount }): Promise<Transaction[]>;
 }
 
 /** Per-position on-chain data inside an lb-pair positions entry. */
@@ -57,6 +70,44 @@ export interface DlmmSdk {
   StrategyType: Record<string, number>;
   getBinIdFromPrice(price: number, binStep: number, roundDown: boolean): number;
   getPriceOfBinByBinId(binId: number, binStep: number): BNLike;
+  getBinArrayIndexesCoverage(lower: BN, upper: BN): BN[];
+  getBinArrayKeysCoverage(lower: BN, upper: BN, pool: PublicKey, programId: PublicKey): PublicKey[];
+  BIN_ARRAY_FEE: number;
+}
+
+// ─── Lifecycle SDK shapes ───
+
+export interface PositionBinData {
+  positionLiquidity: string;
+}
+
+export interface FullPositionData {
+  lowerBinId: number;
+  upperBinId: number;
+  positionBinData: PositionBinData[];
+}
+
+export interface PositionAccount {
+  publicKey: { toString(): string };
+  positionData: FullPositionData;
+}
+
+export interface AddLiquidityParams {
+  positionPubKey: PublicKey;
+  user: PublicKey;
+  totalXAmount: BN;
+  totalYAmount: BN;
+  strategy: { minBinId: number; maxBinId: number; strategyType: number };
+  slippage: number;
+}
+
+export interface RemoveLiquidityParams {
+  user: PublicKey;
+  position: PublicKey;
+  fromBinId: number;
+  toBinId: number;
+  bps: BN;
+  shouldClaimAndClose: boolean;
 }
 
 // ─── Chain domain types (our shapes, returned to callers) ───
