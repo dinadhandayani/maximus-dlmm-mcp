@@ -21,3 +21,12 @@ test("DRY_RUN false only when string is 'false'", () => {
 test("throws when required secret missing", () => {
   expect(() => parseEnv({ RPC_URL: "u", MCP_AUTH_TOKEN: "t" })).toThrow();
 });
+
+test("DRY_RUN rejects invalid values (fail-safe, no silent live mode)", () => {
+  expect(() => parseEnv({ WALLET_PRIVATE_KEY: "a", RPC_URL: "u", MCP_AUTH_TOKEN: "t", DRY_RUN: "1" })).toThrow();
+  expect(() => parseEnv({ WALLET_PRIVATE_KEY: "a", RPC_URL: "u", MCP_AUTH_TOKEN: "t", DRY_RUN: "ture" })).toThrow();
+});
+
+test("DRY_RUN absent defaults to true", () => {
+  expect(parseEnv({ WALLET_PRIVATE_KEY: "a", RPC_URL: "u", MCP_AUTH_TOKEN: "t" }).DRY_RUN).toBe(true);
+});

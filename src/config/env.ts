@@ -1,9 +1,6 @@
 import { config as loadDotenv } from "dotenv";
 import { z } from "zod";
 
-const boolFromString = (def: boolean) =>
-  z.string().optional().transform((v) => (v === undefined ? def : v === "true"));
-
 const EnvSchema = z.object({
   WALLET_PRIVATE_KEY: z.string().min(1),
   RPC_URL: z.string().min(1),
@@ -12,7 +9,10 @@ const EnvSchema = z.object({
   MCP_PORT: z.coerce.number().int().positive().default(8080),
   MCP_AUTH_TOKEN: z.string().min(1),
   DB_PATH: z.string().default("./maximus.db"),
-  DRY_RUN: boolFromString(true),
+  DRY_RUN: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v !== "false"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 });
 
