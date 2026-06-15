@@ -42,6 +42,14 @@ export async function closePosition(ctx: ChainContext, args: CloseArgs): Promise
     const pool = await ctx.sdk.DLMM.create(ctx.connection, new PublicKey(args.poolAddress));
     const positionPubkey = new PublicKey(args.positionAddress);
     const pd = await pool.getPosition(positionPubkey);
+
+    let baseBefore = 0;
+    const willSwap = !args.skipSwap && args.baseMint && args.baseMint !== SOL_MINT;
+    if (willSwap) {
+      const pre = await getWalletBalances(ctx);
+      baseBefore = pre.tokens.find((t) => t.mint === args.baseMint)?.amount ?? 0;
+    }
+
     const data = pd.positionData;
     const fromBinId = data.lowerBinId ?? WIDE_LOWER;
     const toBinId = data.upperBinId ?? WIDE_UPPER;
@@ -70,15 +78,16 @@ export async function closePosition(ctx: ChainContext, args: CloseArgs): Promise
 
     const result: CloseResult = { success: true, txs };
 
-    if (!args.skipSwap && args.baseMint && args.baseMint !== SOL_MINT) {
+    if (willSwap) {
       try {
         const balances = await getWalletBalances(ctx);
-        const tok = balances.tokens.find((t) => t.mint === args.baseMint);
-        if (tok && tok.amount > 0) {
+        const baseAfter = balances.tokens.find((t) => t.mint === args.baseMint)?.amount ?? 0;
+        const freed = baseAfter - baseBefore;
+        if (freed > 0) {
           const swap = await swapToken(ctx, {
             inputMint: args.baseMint,
             outputMint: SOL_MINT,
-            amount: tok.amount,
+            amount: freed,
           });
           if (swap.success) {
             result.autoSwapped = true;

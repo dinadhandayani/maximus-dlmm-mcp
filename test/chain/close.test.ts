@@ -3,6 +3,8 @@ import BN from "bn.js";
 import { closePosition } from "../../src/chain/close.js";
 import { makeTestContext } from "../helpers/chain.js";
 import type { DlmmPool } from "../../src/chain/types.js";
+import * as balancesMod from "../../src/chain/balances.js";
+import * as swapMod from "../../src/chain/swap.js";
 
 const POOL = "9zVTizXqYsvW5krytQgeMhDyGNb7KnMW9kDF7ooS2ndC";
 const POS = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
@@ -74,4 +76,27 @@ test("SDK error returns {success:false}, does not throw", async () => {
   const ctx = ctxWith(pool, { dryRun: false, sendTx: vi.fn() });
   const out = await closePosition(ctx, { positionAddress: POS, poolAddress: POOL, baseMint: BASE });
   expect(out.success).toBe(false);
+});
+
+test("auto-swap swaps only the freed delta, not the full wallet balance", async () => {
+  const sendTx = vi.fn(async () => "SIG");
+  const pool = {
+    getPosition: vi.fn(async () => positionWithLiquidity("100")),
+    claimSwapFee: vi.fn(async () => []),
+    removeLiquidity: vi.fn(async () => ({}) as any),
+    closePosition: vi.fn(),
+  } as unknown as DlmmPool;
+  const ctx = ctxWith(pool, { dryRun: false, sendTx });
+
+  const getBal = vi.spyOn(balancesMod, "getWalletBalances");
+  getBal.mockResolvedValueOnce({ wallet: "w", solBalance: 0, tokens: [{ mint: BASE, amount: 50, decimals: 6, usd: null }] }); // before
+  getBal.mockResolvedValueOnce({ wallet: "w", solBalance: 0, tokens: [{ mint: BASE, amount: 150, decimals: 6, usd: null }] }); // after
+  const swapSpy = vi.spyOn(swapMod, "swapToken").mockResolvedValue({ success: true, amountOut: 7 } as any);
+
+  const out = await closePosition(ctx, { positionAddress: POS, poolAddress: POOL, baseMint: BASE });
+  expect(out.autoSwapped).toBe(true);
+  expect(swapSpy).toHaveBeenCalledTimes(1);
+  expect(swapSpy.mock.calls[0][1].amount).toBe(100); // freed delta, not 150
+  getBal.mockRestore();
+  swapSpy.mockRestore();
 });

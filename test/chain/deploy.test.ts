@@ -82,3 +82,15 @@ test("preflight failure (missing bin array) returns {success:false}, no send", a
   expect(out.error).toMatch(/bin-array/i);
   expect(sendTx).not.toHaveBeenCalled();
 });
+
+test("wide-path partial failure still returns the orphaned position pubkey", async () => {
+  const pool = makePool({
+    createExtendedEmptyPosition: vi.fn(async () => [{}] as any),
+    addLiquidityByStrategyChunkable: vi.fn(async () => { throw new Error("add liq failed"); }),
+  });
+  const sendTx = vi.fn(async () => "SIG");
+  const ctx = ctxWith(pool, { dryRun: false, sendTx });
+  const out = await deployPosition(ctx, { ...deployArgs, binsBelow: 40, binsAbove: 40 });
+  expect(out.success).toBe(false);
+  expect(out.position).toBeTruthy(); // orphaned position recoverable by the guardian
+});

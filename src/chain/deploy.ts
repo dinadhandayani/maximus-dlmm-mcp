@@ -43,6 +43,7 @@ async function sendMany(ctx: ChainContext, txs: Transaction | Transaction[], sig
 
 /** Open a position and add liquidity around the active bin. Honors ctx.dryRun. */
 export async function deployPosition(ctx: ChainContext, args: DeployArgs): Promise<DeployResult> {
+  let createdPosition: string | undefined;
   try {
     const pool = await ctx.sdk.DLMM.create(ctx.connection, new PublicKey(args.poolAddress));
     const active = await pool.getActiveBin();
@@ -66,6 +67,7 @@ export async function deployPosition(ctx: ChainContext, args: DeployArgs): Promi
     }
 
     const newPosition = Keypair.generate();
+    createdPosition = newPosition.publicKey.toString();
     const strategy = { minBinId, maxBinId, strategyType };
     const txs: string[] = [];
 
@@ -106,6 +108,10 @@ export async function deployPosition(ctx: ChainContext, args: DeployArgs): Promi
       upperBinId: maxBinId,
     };
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : String(e) };
+    return {
+      success: false,
+      error: e instanceof Error ? e.message : String(e),
+      position: createdPosition,
+    };
   }
 }
