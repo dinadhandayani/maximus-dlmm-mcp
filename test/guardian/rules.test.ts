@@ -1,0 +1,98 @@
+import { expect, test } from "vitest";
+import { evaluateRules } from "../../src/guardian/rules.js";
+import type { PositionState, RuleConfig } from "../../src/guardian/types.js";
+
+const cfg: RuleConfig = {
+  slPct: -20,
+  trailingDropPct: 7,
+  oorWaitMinutes: 30,
+  lowYieldThreshold: 0.05,
+  lowYieldGraceMinutes: 60,
+};
+
+// A healthy position that triggers nothing.
+const healthy: PositionState = {
+  pnlPct: 3,
+  peakPnlPct: 5,
+  inRange: true,
+  minutesOutOfRange: 0,
+  feePerTvl24h: 0.2,
+  minutesOpen: 120,
+};
+
+test("STAY when no rule fires", () => {
+  const d = evaluateRules(healthy, cfg);
+  expect(d.action).toBe("STAY");
+  expect(d.rule).toBeNull();
+});
+
+test("STOP_LOSS fires at and below threshold (closes)", () => {
+  expect(evaluateRules({ ...healthy, pnlPct: -20 }, cfg).rule).toBe("STOP_LOSS");
+  expect(evaluateRules({ ...healthy, pnlPct: -25 }, cfg).action).toBe("CLOSE");
+  expect(evaluateRules({ ...healthy, pnlPct: -19.9 }, cfg).rule).not.toBe("STOP_LOSS");
+});
+
+test("TRAILING_TP fires when drop from a positive peak >= threshold", () => {
+  const d = evaluateRules({ ...healthy, peakPnlPct: 15, pnlPct: 8 }, cfg); // drop 7
+  expect(d.rule).toBe("TRAILING_TP");
+  expect(d.action).toBe("CLOSE");
+});
+
+test("TRAILING_TP does NOT fire when peak was never positive", () => {
+  const d = evaluateRules({ ...healthy, peakPnlPct: 0, pnlPct: -7 }, cfg);
+  expect(d.rule).not.toBe("TRAILING_TP");
+});
+
+test("TRAILING_TP does NOT fire for a small drop", () => {
+  const d = evaluateRules({ ...healthy, peakPnlPct: 10, pnlPct: 5 }, cfg); // drop 5 < 7
+  expect(d.action).toBe("STAY");
+});
+
+test("OUT_OF_RANGE rebalances after the wait elapses", () => {
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 30 }, cfg);
+  expect(d.rule).toBe("OUT_OF_RANGE");
+  expect(d.action).toBe("REBALANCE");
+});
+
+test("OUT_OF_RANGE does NOT fire before the wait elapses", () => {
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 29 }, cfg);
+  expect(d.action).toBe("STAY");
+});
+
+test("LOW_YIELD closes after grace period when yield below threshold", () => {
+  const d = evaluateRules({ ...healthy, feePerTvl24h: 0.01, minutesOpen: 60 }, cfg);
+  expect(d.rule).toBe("LOW_YIELD");
+  expect(d.action).toBe("CLOSE");
+});
+
+test("LOW_YIELD does NOT fire during grace period", () => {
+  const d = evaluateRules({ ...healthy, feePerTvl24h: 0.01, minutesOpen: 59 }, cfg);
+  expect(d.action).toBe("STAY");
+});
+
+test("priority: STOP_LOSS beats TRAILING_TP", () => {
+  const d = evaluateRules({ ...healthy, pnlPct: -20, peakPnlPct: 30 }, cfg);
+  expect(d.rule).toBe("STOP_LOSS");
+});
+
+test("priority: TRAILING_TP beats OUT_OF_RANGE", () => {
+  const d = evaluateRules(
+    { ...healthy, peakPnlPct: 20, pnlPct: 10, inRange: false, minutesOutOfRange: 60 },
+    cfg,
+  );
+  expect(d.rule).toBe("TRAILING_TP");
+});
+
+test("priority: OUT_OF_RANGE beats LOW_YIELD", () => {
+  const d = evaluateRules(
+    { ...healthy, inRange: false, minutesOutOfRange: 40, feePerTvl24h: 0.0, minutesOpen: 200 },
+    cfg,
+  );
+  expect(d.rule).toBe("OUT_OF_RANGE");
+});
+
+test("decision carries reason and metrics", () => {
+  const d = evaluateRules({ ...healthy, pnlPct: -30 }, cfg);
+  expect(d.reason.length).toBeGreaterThan(0);
+  expect(d.metrics.pnlPct).toBe(-30);
+});
