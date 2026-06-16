@@ -205,8 +205,13 @@ export function buildTools(): Record<string, ToolDef> {
           let binsBelow = a.binsBelow as number;
           let binsAbove = a.binsAbove as number;
           if (a.rangePctLower !== undefined && a.rangePctUpper !== undefined) {
+            const lo = a.rangePctLower as number;
+            const hi = a.rangePctUpper as number;
+            if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi) {
+              return { success: false, error: "invalid rangePct (need finite lowerPct < upperPct)" };
+            }
             try {
-              const r = await computeBinRange(t.ctx, a.poolAddress as string, a.rangePctLower as number, a.rangePctUpper as number);
+              const r = await computeBinRange(t.ctx, a.poolAddress as string, lo, hi);
               binsBelow = r.binsBelow;
               binsAbove = r.binsAbove;
             } catch (e) {
@@ -295,7 +300,7 @@ export function buildTools(): Record<string, ToolDef> {
         poolAddress: z.string(),
         baseMint: z.string(),
         amountBase: z.number().positive(),
-        costSol: z.number().nonnegative(),
+        costSol: z.number().positive(),
         binsAbove: z.number().int().positive().optional(),
         rangePctUpper: z.number().optional(),
         reason: z.string().optional(),
@@ -305,6 +310,9 @@ export function buildTools(): Record<string, ToolDef> {
           const now = Date.now();
           let binsAbove = (a.binsAbove as number | undefined) ?? 20;
           if (a.rangePctUpper !== undefined) {
+            if (!Number.isFinite(a.rangePctUpper as number) || (a.rangePctUpper as number) <= 0) {
+              return { success: false, error: "invalid rangePctUpper (need finite > 0)" };
+            }
             try {
               binsAbove = (await computeBinRange(t.ctx, a.poolAddress as string, 0, a.rangePctUpper as number)).binsAbove;
             } catch (e) {

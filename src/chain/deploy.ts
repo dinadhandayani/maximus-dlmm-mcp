@@ -57,7 +57,7 @@ export async function deployPosition(ctx: ChainContext, args: DeployArgs): Promi
     const totalYAmount = solToLamports(args.amountSol);
     let totalXAmount = new BN(0);
     if (args.amountBase && args.amountBase > 0) {
-      const info = await ctx.connection.getParsedAccountInfo(pool.lbPair.tokenXMint as unknown as PublicKey);
+      const info = await ctx.connection.getParsedAccountInfo(new PublicKey(pool.lbPair.tokenXMint.toString()));
       const decimals = (info.value?.data as { parsed?: { info?: { decimals?: number } } } | undefined)?.parsed?.info?.decimals ?? 9;
       totalXAmount = tokenToLamports(args.amountBase, decimals);
     }

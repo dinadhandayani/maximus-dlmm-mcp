@@ -177,11 +177,62 @@ test("deploy_position resolves rangePct to bins via computeBinRange", async () =
   expect(res.upperBinId).toBe(1100);
 });
 
+test("deploy_position rejects an inverted rangePct without touching the chain", async () => {
+  const created = vi.fn();
+  const ctx = makeTestContext({
+    dryRun: false,
+    connection: { getBalance: async () => 100_000_000_000, getParsedTokenAccountsByOwner: async () => ({ value: [] }) } as any,
+    sdk: { DLMM: { create: created, getAllLbPairPositionsByUser: async () => new Map() } } as any,
+  });
+  const res = (await tools.deploy_position.handler(tc(ctx), {
+    poolAddress: "9zVTizXqYsvW5krytQgeMhDyGNb7KnMW9kDF7ooS2ndC",
+    baseMint: "MintX", strategy: "spot", amountSol: 1, binsBelow: 5, binsAbove: 5,
+    mcap: 5_000_000, rangePctLower: 10, rangePctUpper: -10,
+  })) as { success: boolean; error?: string };
+  expect(res.success).toBe(false);
+  expect(created).not.toHaveBeenCalled();
+});
+
+test("deploy_token_side dry-run logs a decision but inserts nothing", async () => {
+  const sdk = {
+    DLMM: { create: async () => ({
+      lbPair: { binStep: 100, tokenXMint: { toString: () => "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" }, tokenYMint: { toString: () => "So111" } },
+      getActiveBin: async () => ({ binId: 1000, price: "1" }),
+      fromPricePerLamport: (n: number) => n,
+      initializePositionAndAddLiquidityByStrategy: vi.fn(async () => ({})),
+      addLiquidityByStrategyChunkable: vi.fn(async () => [{}]),
+      createExtendedEmptyPosition: vi.fn(async () => [{}]),
+    }), getAllLbPairPositionsByUser: async () => new Map() },
+    StrategyType: { Spot: 0, Curve: 1, BidAsk: 2 },
+    getBinIdFromPrice: (price: number) => Math.round(price * 1000),
+    getPriceOfBinByBinId: () => ({ toString: () => "0" }),
+    getBinArrayKeysCoverage: () => [{}],
+    getBinArrayIndexesCoverage: () => [],
+    BIN_ARRAY_FEE: 0.071,
+  } as any;
+  const ctx = makeTestContext({
+    dryRun: true, sdk,
+    connection: {
+      getMultipleAccountsInfo: async () => [{ data: [] }],
+      getParsedAccountInfo: async () => ({ value: { data: { parsed: { info: { decimals: 6 } } } } }),
+    } as any,
+  });
+  const res = (await tools.deploy_token_side.handler(tc(ctx), {
+    poolAddress: "9zVTizXqYsvW5krytQgeMhDyGNb7KnMW9kDF7ooS2ndC",
+    baseMint: "MintX", amountBase: 1000, costSol: 2, binsAbove: 25,
+  })) as { success: boolean; dryRun?: boolean };
+  expect(res.dryRun).toBe(true);
+  // nothing inserted (no open positions)
+  const { listOpenPositions } = await import("../../src/db/repos/positions.js");
+  expect(listOpenPositions(db)).toHaveLength(0);
+  expect(recentDecisions(db, 5)[0].action).toBe("deploy_token_side");
+});
+
 test("deploy_token_side deploys token-only (amountSol 0) and records a token position", async () => {
   const initSpy = vi.fn(async () => ({}));
   const sdk = {
     DLMM: { create: async () => ({
-      lbPair: { binStep: 100, tokenXMint: { toString: () => "MintX" }, tokenYMint: { toString: () => "So111" } },
+      lbPair: { binStep: 100, tokenXMint: { toString: () => "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" }, tokenYMint: { toString: () => "So111" } },
       getActiveBin: async () => ({ binId: 1000, price: "1" }),
       fromPricePerLamport: (n: number) => n,
       initializePositionAndAddLiquidityByStrategy: initSpy,
