@@ -111,7 +111,7 @@ export const STRATEGIES: StrategyDef[] = [
     range: { binsBelow: 20, binsAbove: 0 },
     entrySignals: [{ signal: "flip", note: "single-side SOL entry; flips to token-only on conversion" }],
     managed: true,
-    executableNow: false,
+    executableNow: true,
     riskNote: "Multi-leg managed flip; execution lands in sub-project 3.",
   },
 ];

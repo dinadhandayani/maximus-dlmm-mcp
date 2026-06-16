@@ -294,6 +294,56 @@ export function buildTools(): Record<string, ToolDef> {
           return res;
         }),
     },
+    deploy_flip: {
+      description: "Deploy a managed bid-ask flip: SOL bid-leg below the active bin; the guardian flips it as price passes through the range.",
+      inputSchema: {
+        poolAddress: z.string(),
+        baseMint: z.string(),
+        amountSol: z.number().positive(),
+        mcap: z.number(),
+        binsBelow: z.number().int().positive().optional(),
+        reason: z.string().optional(),
+      },
+      handler: (t, a) =>
+        t.mutex.runExclusive(async () => {
+          const now = Date.now();
+          let walletSol = 0;
+          try {
+            walletSol = (await getWalletBalances(t.ctx)).solBalance;
+          } catch {
+            walletSol = 0;
+          }
+          const guard = sizingGuard(a.amountSol as number, a.mcap as number, walletSol, getConfig(t.db));
+          if (!guard.ok) {
+            appendDecision(t.db, {
+              ts: now, actor: "harness", action: "deploy_flip", pool: a.poolAddress as string,
+              position_id: null, summary: "deploy refused", reason: guard.reason ?? "size guard",
+              metrics: { amountSol: a.amountSol as number, mcap: a.mcap as number, refused: true },
+            });
+            return { success: false, error: guard.reason };
+          }
+          const span = (a.binsBelow as number | undefined) ?? 20;
+          const res = await deployPosition(t.ctx, {
+            poolAddress: a.poolAddress as string, strategy: "bid_ask", amountSol: a.amountSol as number, binsBelow: span, binsAbove: 0,
+          });
+          if (res.success && res.position && !t.ctx.dryRun) {
+            insertPosition(t.db, {
+              id: res.position, pool: a.poolAddress as string, base_mint: a.baseMint as string, quote_mint: SOL_MINT,
+              strategy: "bid_ask_flip", bin_lower: res.lowerBinId ?? 0, bin_upper: res.upperBinId ?? 0,
+              deploy_amount_sol: a.amountSol as number,
+              deploy_params: { managed: "bid_ask_flip", leg: "sol", flipCount: 0, span, baseMint: a.baseMint },
+              deployed_at: now,
+            });
+            recordDeploy(t.db, a.poolAddress as string, now);
+          }
+          appendDecision(t.db, {
+            ts: now, actor: "harness", action: "deploy_flip", pool: a.poolAddress as string,
+            position_id: res.position ?? null, summary: res.success ? "flip deployed" : "deploy failed",
+            reason: (a.reason as string) ?? "", metrics: { amountSol: a.amountSol as number, dryRun: t.ctx.dryRun, success: res.success },
+          });
+          return res;
+        }),
+    },
     deploy_token_side: {
       description: "Deploy an already-bought token single-side above the active bin (token-only liquidity).",
       inputSchema: {
