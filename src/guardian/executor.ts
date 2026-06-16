@@ -1,5 +1,7 @@
 import type { Database } from "better-sqlite3";
 import type { ChainContext } from "../chain/context.js";
+import { persistsState } from "../chain/context.js";
+import { paperId } from "./paper.js";
 import type { Mutex } from "./mutex.js";
 import type { GuardianDeps } from "./deps.js";
 import type { RuleDecision } from "./types.js";
@@ -55,7 +57,7 @@ export async function executeDecision(
         position_id: position.id, summary: decision.action, reason: decision.reason,
         metrics: { ...metrics, dryRun: ctx.dryRun, success: res.success },
       });
-      if (res.success && !ctx.dryRun) {
+      if (res.success && persistsState(ctx)) {
         dbClosePosition(db, position.id, now);
         recordClose(db, position.pool, pnlPct);
         if (decision.rule) {
@@ -76,14 +78,19 @@ export async function executeDecision(
         summary: "rebalance", reason: decision.reason,
         metrics: { ...metrics, dryRun: ctx.dryRun, closeSuccess: closeRes.success },
       });
-      if (!closeRes.success || ctx.dryRun) return;
+      if (!closeRes.success || (ctx.dryRun && !ctx.paper)) return;
 
       dbClosePosition(db, position.id, now);
       recordClose(db, position.pool, pnlPct);
 
       const params = JSON.parse(position.deploy_params || "{}") as {
-        strategy?: string; binsBelow?: number; binsAbove?: number; amountSol?: number;
+        strategy?: string; binsBelow?: number; binsAbove?: number; amountSol?: number; deployPriceSol?: number;
       };
+      // Paper: re-center resets the entry price to the new active bin so the
+      // simulator tracks PnL from the rebalanced position, not the old entry.
+      if (ctx.paper) {
+        try { params.deployPriceSol = (await deps.getActiveBin(ctx, position.pool)).price; } catch { /* keep prior */ }
+      }
       const deployRes = await deps.deployPosition(ctx, {
         poolAddress: position.pool,
         strategy: (params.strategy as "spot" | "curve" | "bid_ask") ?? "spot",
@@ -91,9 +98,10 @@ export async function executeDecision(
         binsBelow: params.binsBelow ?? 10,
         binsAbove: params.binsAbove ?? 10,
       });
-      if (deployRes.success && deployRes.position) {
+      const newId = deployRes.position ?? (ctx.paper ? paperId(position.pool, now) : undefined);
+      if (deployRes.success && newId) {
         insertPosition(db, {
-          id: deployRes.position, pool: position.pool, base_mint: position.base_mint,
+          id: newId, pool: position.pool, base_mint: position.base_mint,
           quote_mint: position.quote_mint, strategy: params.strategy ?? "spot",
           bin_lower: deployRes.lowerBinId ?? 0, bin_upper: deployRes.upperBinId ?? 0,
           deploy_amount_sol: params.amountSol ?? position.deploy_amount_sol,

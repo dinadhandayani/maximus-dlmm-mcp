@@ -139,7 +139,7 @@ PRINCIPLE: Be honest in grading. Small sample = low confidence; say so and don't
 
 ## Safety notes
 
-1. Keep `DRY_RUN=true` until you have watched Hermes drive several cycles and the decisions in `maximus/closed-log` look sane. `deploy_*` / `close_*` only log under dry-run.
+1. Run `PAPER=true` (not bare `DRY_RUN=true`) for validation. Bare dry-run records nothing but the harness decision log — positions are never persisted, so the guardian manages nothing and you get no SL/TP/OOR/flip/PnL data. PAPER mode persists positions + snapshots + decisions and simulates value, so the full lifecycle runs and you can judge whether the guardian and Hermes behave well before real funds. Neither mode signs a transaction.
 2. Guardian and Hermes cron share one tx mutex inside Maximus — no concurrent signing. Prompts also instruct Hermes not to fight the guardian.
 3. `sizingGuard` is the last-resort hard cap, not a substitute for Hermes sizing judgment. Don't lean on it.
 4. Learning is heuristic memory refinement, not a trained model — expect the playbook to sharpen over weeks, with supervision early on.

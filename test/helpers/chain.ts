@@ -34,6 +34,7 @@ export function makeTestContext(overrides: Partial<ChainContext> = {}): ChainCon
     sdk: noopSdk,
     env,
     dryRun: true,
+    paper: false,
     fetchImpl: (async () => {
       throw new Error("fetchImpl not stubbed");
     }) as unknown as typeof fetch,

@@ -9,6 +9,7 @@ import { seedDefaults } from "./db/repos/config.js";
 import { getConfig } from "./db/repos/config.js";
 import { createMutex, type Mutex } from "./guardian/mutex.js";
 import { realGuardianDeps, type GuardianDeps } from "./guardian/deps.js";
+import { makePaperDeps } from "./guardian/paper.js";
 import { runGuardianCycle } from "./guardian/cycle.js";
 import { startGuardian, type GuardianHandle } from "./guardian/scheduler.js";
 import { buildTools } from "./mcp/tools.js";
@@ -84,12 +85,13 @@ export async function main(): Promise<void> {
   seedDefaults(db);
   const ctx = await createChainContext(env);
   const cfg = getConfig(db);
+  const guardianDeps = env.PAPER ? makePaperDeps(realGuardianDeps(), db) : realGuardianDeps();
   startDaemon({
-    ctx, db, guardianDeps: realGuardianDeps(),
+    ctx, db, guardianDeps,
     intervalMs: cfg.guardianIntervalMs, serveHttp: true,
   });
   // eslint-disable-next-line no-console
-  console.log(`maximus daemon up — MCP on ${env.MCP_PORT}, guardian every ${cfg.guardianIntervalMs}ms, DRY_RUN=${env.DRY_RUN}`);
+  console.log(`maximus daemon up — MCP on ${env.MCP_PORT}, guardian every ${cfg.guardianIntervalMs}ms, DRY_RUN=${env.DRY_RUN}, PAPER=${env.PAPER}`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

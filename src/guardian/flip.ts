@@ -22,7 +22,8 @@ export function evaluateFlip(f: FlipState): FlipAction {
 
 import type { Database } from "better-sqlite3";
 import type { ChainContext } from "../chain/context.js";
-import { SOL_MINT } from "../chain/context.js";
+import { SOL_MINT, persistsState } from "../chain/context.js";
+import { paperId } from "./paper.js";
 import type { Mutex } from "./mutex.js";
 import type { GuardianDeps } from "./deps.js";
 import type { PositionRow } from "../db/types.js";
@@ -57,9 +58,9 @@ async function closeToSol(
   });
   appendDecision(db, {
     ts: now, actor: "guardian", action, pool: position.pool, position_id: position.id,
-    summary: "flip cycle end", reason, metrics: { pnlPct, dryRun: ctx.dryRun, success: res.success },
+    summary: "flip cycle end", reason, metrics: { pnlPct, dryRun: ctx.dryRun, paper: ctx.paper, success: res.success },
   });
-  if (res.success && !ctx.dryRun) {
+  if (res.success && persistsState(ctx)) {
     dbClosePosition(db, position.id, now);
     recordClose(db, position.pool, pnlPct);
   }
@@ -93,36 +94,46 @@ async function executeFlip(
   }
   appendDecision(db, {
     ts: now, actor: "guardian", action: "flip", pool: position.pool, position_id: position.id,
-    summary: action, reason: `flip #${fp.flipCount + 1}`, metrics: { pnlPct, dryRun: ctx.dryRun, closeSuccess: true },
+    summary: action, reason: `flip #${fp.flipCount + 1}`, metrics: { pnlPct, dryRun: ctx.dryRun, paper: ctx.paper, closeSuccess: true },
   });
-  if (ctx.dryRun) return;
+  if (ctx.dryRun && !ctx.paper) return;
 
   dbClosePosition(db, position.id, now);
   const balAfter = await deps.getWalletBalances(ctx);
+
+  // Paper: no real tx moved the wallet, so size the new leg from the cost basis
+  // (approximating freed capital) and record the new entry price for the simulator.
+  let paperPrice = 0;
+  if (ctx.paper) {
+    try { paperPrice = (await deps.getActiveBin(ctx, position.pool)).price; } catch { paperPrice = 0; }
+  }
 
   let deployRes;
   let newLeg: FlipLeg;
   if (action === "FLIP_TO_TOKEN") {
     const tokenAfter = balAfter.tokens.find((t) => t.mint === position.base_mint)?.amount ?? 0;
-    const freedToken = Math.max(0, tokenAfter - tokenBefore);
+    const freedToken = ctx.paper
+      ? (paperPrice > 0 ? position.deploy_amount_sol / paperPrice : 0)
+      : Math.max(0, tokenAfter - tokenBefore);
     newLeg = "token";
     deployRes = await deps.deployPosition(ctx, {
       poolAddress: position.pool, strategy: "bid_ask", amountSol: 0, amountBase: freedToken, binsBelow: 0, binsAbove: fp.span,
     });
   } else {
-    const freedSol = Math.max(0, balAfter.solBalance - solBefore);
+    const freedSol = ctx.paper ? position.deploy_amount_sol : Math.max(0, balAfter.solBalance - solBefore);
     newLeg = "sol";
     deployRes = await deps.deployPosition(ctx, {
       poolAddress: position.pool, strategy: "bid_ask", amountSol: freedSol, binsBelow: fp.span, binsAbove: 0,
     });
   }
 
-  if (deployRes.success && deployRes.position) {
+  const newId = deployRes.position ?? (ctx.paper ? paperId(position.pool, now) : undefined);
+  if (deployRes.success && newId) {
     insertPosition(db, {
-      id: deployRes.position, pool: position.pool, base_mint: position.base_mint, quote_mint: SOL_MINT,
+      id: newId, pool: position.pool, base_mint: position.base_mint, quote_mint: SOL_MINT,
       strategy: "bid_ask_flip", bin_lower: deployRes.lowerBinId ?? 0, bin_upper: deployRes.upperBinId ?? 0,
       deploy_amount_sol: position.deploy_amount_sol,
-      deploy_params: { managed: "bid_ask_flip", leg: newLeg, flipCount: fp.flipCount + 1, span: fp.span, baseMint: position.base_mint },
+      deploy_params: { managed: "bid_ask_flip", leg: newLeg, flipCount: fp.flipCount + 1, span: fp.span, baseMint: position.base_mint, deployPriceSol: ctx.paper ? paperPrice : undefined },
       deployed_at: now,
     });
     recordDeploy(db, position.pool, now);

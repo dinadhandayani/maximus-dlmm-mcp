@@ -18,6 +18,13 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .optional()
     .transform((v) => v !== "false"),
+  // Paper-trading mode: never signs (implies dry-run) but DOES record positions,
+  // snapshots and decisions to the DB and simulates position value, so the full
+  // guardian lifecycle (SL/TP/OOR/rebalance/flip) runs and produces data.
+  PAPER: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((v) => v === "true"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 });
 

@@ -12,10 +12,20 @@ export interface ChainContext {
   walletAddress: string;
   sdk: DlmmSdk;
   env: Env;
+  /** True when transactions must NOT be signed (dry-run OR paper). */
   dryRun: boolean;
+  /** True in paper-trading mode: don't sign, but DO persist + simulate state. */
+  paper: boolean;
   fetchImpl: typeof fetch;
   /** Sign+send+confirm a transaction. Injected as a fake in tests. */
   sendTx: (tx: Transaction, signers: Keypair[]) => Promise<string>;
+}
+
+/** Whether DB state should be written this run: live always; paper yes (with
+ *  simulated values); pure dry-run no. Centralizes the gating so deploy/close/
+ *  flip/executor agree. */
+export function persistsState(ctx: { dryRun: boolean; paper: boolean }): boolean {
+  return !ctx.dryRun || ctx.paper;
 }
 
 export interface CreateChainContextOptions {
@@ -68,7 +78,8 @@ export async function createChainContext(
     walletAddress: wallet.publicKey.toString(),
     sdk,
     env,
-    dryRun: env.DRY_RUN,
+    dryRun: env.DRY_RUN || env.PAPER, // paper never signs
+    paper: env.PAPER,
     fetchImpl: opts.fetchImpl ?? fetch,
     sendTx:
       opts.sendTx ?? ((tx, signers) => sendAndConfirmTransaction(connection, tx, signers)),

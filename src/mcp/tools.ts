@@ -1,7 +1,8 @@
 import { z } from "zod";
 import type { Database } from "better-sqlite3";
 import type { ChainContext } from "../chain/context.js";
-import { SOL_MINT } from "../chain/context.js";
+import { SOL_MINT, persistsState } from "../chain/context.js";
+import { paperId } from "../guardian/paper.js";
 import type { Mutex } from "../guardian/mutex.js";
 import { getWalletBalances } from "../chain/balances.js";
 import { getActiveBin } from "../chain/activeBin.js";
@@ -36,6 +37,17 @@ export interface ToolDef {
 }
 
 const STRATEGY = z.enum(["spot", "curve", "bid_ask"]);
+
+/** Active-bin price at deploy, stored in paper positions so the guardian's paper
+ *  simulator can track value vs entry. Fail-safe to 0 (simulator treats 0 as
+ *  "no price move"). */
+async function paperDeployPrice(ctx: ToolContext["ctx"], pool: string): Promise<number> {
+  try {
+    return (await getActiveBin(ctx, pool)).price;
+  } catch {
+    return 0;
+  }
+}
 
 /** Build the MCP tool registry. Read tools call directly; write tools run under
  *  the shared mutex and log an actor:"harness" decision. */
@@ -243,20 +255,22 @@ export function buildTools(): Record<string, ToolDef> {
             poolAddress: a.poolAddress as string, strategy: a.strategy as "spot" | "curve" | "bid_ask",
             amountSol: a.amountSol as number, binsBelow, binsAbove,
           });
-          if (res.success && res.position && !t.ctx.dryRun) {
+          const posId = res.position ?? (t.ctx.paper ? paperId(a.poolAddress as string, now) : undefined);
+          if (res.success && posId && persistsState(t.ctx)) {
+            const deployPriceSol = t.ctx.paper ? await paperDeployPrice(t.ctx, a.poolAddress as string) : undefined;
             insertPosition(t.db, {
-              id: res.position, pool: a.poolAddress as string, base_mint: a.baseMint as string, quote_mint: SOL_MINT,
+              id: posId, pool: a.poolAddress as string, base_mint: a.baseMint as string, quote_mint: SOL_MINT,
               strategy: a.strategy as string, bin_lower: res.lowerBinId ?? 0, bin_upper: res.upperBinId ?? 0,
               deploy_amount_sol: a.amountSol as number,
-              deploy_params: { strategy: a.strategy, binsBelow, binsAbove, amountSol: a.amountSol },
+              deploy_params: { strategy: a.strategy, binsBelow, binsAbove, amountSol: a.amountSol, deployPriceSol },
               deployed_at: now,
             });
             recordDeploy(t.db, a.poolAddress as string, now);
           }
           appendDecision(t.db, {
             ts: now, actor: "harness", action: "deploy_position", pool: a.poolAddress as string,
-            position_id: res.position ?? null, summary: res.success ? "deployed" : "deploy failed",
-            reason: (a.reason as string) ?? "", metrics: { amountSol: a.amountSol as number, dryRun: t.ctx.dryRun, success: res.success },
+            position_id: posId ?? null, summary: res.success ? "deployed" : "deploy failed",
+            reason: (a.reason as string) ?? "", metrics: { amountSol: a.amountSol as number, dryRun: t.ctx.dryRun, paper: t.ctx.paper, success: res.success },
           });
           return res;
         }),
@@ -272,7 +286,7 @@ export function buildTools(): Record<string, ToolDef> {
           const baseMint = (a.baseMint as string) ?? row?.base_mint;
           if (!pool || !baseMint) return { success: false, error: "unknown pool/baseMint; pass poolAddress and baseMint" };
           const res = await closePosition(t.ctx, { positionAddress: a.positionAddress as string, poolAddress: pool, baseMint });
-          if (res.success && !t.ctx.dryRun) dbClosePosition(t.db, a.positionAddress as string, now);
+          if (res.success && persistsState(t.ctx)) dbClosePosition(t.db, a.positionAddress as string, now);
           appendDecision(t.db, {
             ts: now, actor: "harness", action: "close_position", pool, position_id: a.positionAddress as string,
             summary: res.success ? "closed" : "close failed", reason: (a.reason as string) ?? "",
@@ -347,20 +361,22 @@ export function buildTools(): Record<string, ToolDef> {
           const res = await deployPosition(t.ctx, {
             poolAddress: a.poolAddress as string, strategy: "bid_ask", amountSol: a.amountSol as number, binsBelow: span, binsAbove: 0,
           });
-          if (res.success && res.position && !t.ctx.dryRun) {
+          const posId = res.position ?? (t.ctx.paper ? paperId(a.poolAddress as string, now) : undefined);
+          if (res.success && posId && persistsState(t.ctx)) {
+            const deployPriceSol = t.ctx.paper ? await paperDeployPrice(t.ctx, a.poolAddress as string) : undefined;
             insertPosition(t.db, {
-              id: res.position, pool: a.poolAddress as string, base_mint: a.baseMint as string, quote_mint: SOL_MINT,
+              id: posId, pool: a.poolAddress as string, base_mint: a.baseMint as string, quote_mint: SOL_MINT,
               strategy: "bid_ask_flip", bin_lower: res.lowerBinId ?? 0, bin_upper: res.upperBinId ?? 0,
               deploy_amount_sol: a.amountSol as number,
-              deploy_params: { managed: "bid_ask_flip", leg: "sol", flipCount: 0, span, baseMint: a.baseMint },
+              deploy_params: { managed: "bid_ask_flip", leg: "sol", flipCount: 0, span, baseMint: a.baseMint, deployPriceSol },
               deployed_at: now,
             });
             recordDeploy(t.db, a.poolAddress as string, now);
           }
           appendDecision(t.db, {
             ts: now, actor: "harness", action: "deploy_flip", pool: a.poolAddress as string,
-            position_id: res.position ?? null, summary: res.success ? "flip deployed" : "deploy failed",
-            reason: (a.reason as string) ?? "", metrics: { amountSol: a.amountSol as number, dryRun: t.ctx.dryRun, success: res.success },
+            position_id: posId ?? null, summary: res.success ? "flip deployed" : "deploy failed",
+            reason: (a.reason as string) ?? "", metrics: { amountSol: a.amountSol as number, dryRun: t.ctx.dryRun, paper: t.ctx.paper, success: res.success },
           });
           return res;
         }),
@@ -398,20 +414,22 @@ export function buildTools(): Record<string, ToolDef> {
             binsBelow: 0,
             binsAbove,
           });
-          if (res.success && res.position && !t.ctx.dryRun) {
+          const posId = res.position ?? (t.ctx.paper ? paperId(a.poolAddress as string, now) : undefined);
+          if (res.success && posId && persistsState(t.ctx)) {
+            const deployPriceSol = t.ctx.paper ? await paperDeployPrice(t.ctx, a.poolAddress as string) : undefined;
             insertPosition(t.db, {
-              id: res.position, pool: a.poolAddress as string, base_mint: a.baseMint as string, quote_mint: SOL_MINT,
+              id: posId, pool: a.poolAddress as string, base_mint: a.baseMint as string, quote_mint: SOL_MINT,
               strategy: "token_side", bin_lower: res.lowerBinId ?? 0, bin_upper: res.upperBinId ?? 0,
               deploy_amount_sol: a.costSol as number,
-              deploy_params: { side: "token", binsAbove, amountBase: a.amountBase, costSol: a.costSol },
+              deploy_params: { side: "token", binsAbove, amountBase: a.amountBase, costSol: a.costSol, deployPriceSol },
               deployed_at: now,
             });
             recordDeploy(t.db, a.poolAddress as string, now);
           }
           appendDecision(t.db, {
             ts: now, actor: "harness", action: "deploy_token_side", pool: a.poolAddress as string,
-            position_id: res.position ?? null, summary: res.success ? "token-side deployed" : "deploy failed",
-            reason: (a.reason as string) ?? "", metrics: { amountBase: a.amountBase as number, costSol: a.costSol as number, dryRun: t.ctx.dryRun, success: res.success },
+            position_id: posId ?? null, summary: res.success ? "token-side deployed" : "deploy failed",
+            reason: (a.reason as string) ?? "", metrics: { amountBase: a.amountBase as number, costSol: a.costSol as number, dryRun: t.ctx.dryRun, paper: t.ctx.paper, success: res.success },
           });
           return res;
         }),
