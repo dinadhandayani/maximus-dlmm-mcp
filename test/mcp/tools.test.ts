@@ -176,3 +176,38 @@ test("deploy_position resolves rangePct to bins via computeBinRange", async () =
   expect(res.lowerBinId).toBe(900);
   expect(res.upperBinId).toBe(1100);
 });
+
+test("deploy_token_side deploys token-only (amountSol 0) and records a token position", async () => {
+  const initSpy = vi.fn(async () => ({}));
+  const sdk = {
+    DLMM: { create: async () => ({
+      lbPair: { binStep: 100, tokenXMint: { toString: () => "MintX" }, tokenYMint: { toString: () => "So111" } },
+      getActiveBin: async () => ({ binId: 1000, price: "1" }),
+      fromPricePerLamport: (n: number) => n,
+      initializePositionAndAddLiquidityByStrategy: initSpy,
+      addLiquidityByStrategyChunkable: vi.fn(async () => [{}]),
+      createExtendedEmptyPosition: vi.fn(async () => [{}]),
+    }), getAllLbPairPositionsByUser: async () => new Map() },
+    StrategyType: { Spot: 0, Curve: 1, BidAsk: 2 },
+    getBinIdFromPrice: (price: number) => Math.round(price * 1000),
+    getPriceOfBinByBinId: () => ({ toString: () => "0" }),
+    getBinArrayKeysCoverage: () => [{}],
+    getBinArrayIndexesCoverage: () => [],
+    BIN_ARRAY_FEE: 0.071,
+  } as any;
+  const ctx = makeTestContext({
+    dryRun: false, sdk,
+    connection: { getParsedAccountInfo: async () => ({ value: { data: { parsed: { info: { decimals: 6 } } } } }), getMultipleAccountsInfo: async () => [{ data: [] }] } as any,
+    sendTx: vi.fn(async () => "SIG"),
+  });
+  const res = (await tools.deploy_token_side.handler(tc(ctx), {
+    poolAddress: "9zVTizXqYsvW5krytQgeMhDyGNb7KnMW9kDF7ooS2ndC",
+    baseMint: "MintX", amountBase: 1000, costSol: 2, binsAbove: 25,
+  })) as { success: boolean; position?: string };
+  expect(res.success).toBe(true);
+  const params = (initSpy.mock.calls[0] as unknown as unknown[])[0] as { totalYAmount: { toString(): string } };
+  expect(params.totalYAmount.toString()).toBe("0");
+  expect(getPosition(db, res.position!)?.deploy_amount_sol).toBe(2);
+  expect(getPosition(db, res.position!)?.base_mint).toBe("MintX");
+  expect(recentDecisions(db, 5)[0].action).toBe("deploy_token_side");
+});

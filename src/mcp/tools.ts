@@ -289,5 +289,53 @@ export function buildTools(): Record<string, ToolDef> {
           return res;
         }),
     },
+    deploy_token_side: {
+      description: "Deploy an already-bought token single-side above the active bin (token-only liquidity).",
+      inputSchema: {
+        poolAddress: z.string(),
+        baseMint: z.string(),
+        amountBase: z.number().positive(),
+        costSol: z.number().nonnegative(),
+        binsAbove: z.number().int().positive().optional(),
+        rangePctUpper: z.number().optional(),
+        reason: z.string().optional(),
+      },
+      handler: (t, a) =>
+        t.mutex.runExclusive(async () => {
+          const now = Date.now();
+          let binsAbove = (a.binsAbove as number | undefined) ?? 20;
+          if (a.rangePctUpper !== undefined) {
+            try {
+              binsAbove = (await computeBinRange(t.ctx, a.poolAddress as string, 0, a.rangePctUpper as number)).binsAbove;
+            } catch (e) {
+              return { success: false, error: e instanceof Error ? e.message : String(e) };
+            }
+          }
+          const res = await deployPosition(t.ctx, {
+            poolAddress: a.poolAddress as string,
+            strategy: "spot",
+            amountSol: 0,
+            amountBase: a.amountBase as number,
+            binsBelow: 0,
+            binsAbove,
+          });
+          if (res.success && res.position && !t.ctx.dryRun) {
+            insertPosition(t.db, {
+              id: res.position, pool: a.poolAddress as string, base_mint: a.baseMint as string, quote_mint: SOL_MINT,
+              strategy: "token_side", bin_lower: res.lowerBinId ?? 0, bin_upper: res.upperBinId ?? 0,
+              deploy_amount_sol: a.costSol as number,
+              deploy_params: { side: "token", binsAbove, amountBase: a.amountBase, costSol: a.costSol },
+              deployed_at: now,
+            });
+            recordDeploy(t.db, a.poolAddress as string, now);
+          }
+          appendDecision(t.db, {
+            ts: now, actor: "harness", action: "deploy_token_side", pool: a.poolAddress as string,
+            position_id: res.position ?? null, summary: res.success ? "token-side deployed" : "deploy failed",
+            reason: (a.reason as string) ?? "", metrics: { amountBase: a.amountBase as number, costSol: a.costSol as number, dryRun: t.ctx.dryRun, success: res.success },
+          });
+          return res;
+        }),
+    },
   };
 }
