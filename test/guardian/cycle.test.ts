@@ -28,6 +28,7 @@ function deps(over: Partial<GuardianDeps> = {}): GuardianDeps {
     getPoolFeePerTvl24h: vi.fn(async () => 0.1),
     closePosition: vi.fn(async () => ({ success: true, txs: ["SIG"] })),
     deployPosition: vi.fn(async () => ({ success: true, position: "pos2", lowerBinId: 95, upperBinId: 115 })),
+    getWalletBalances: vi.fn(async () => ({ wallet: "w", solBalance: 0, tokens: [] })),
     ...over,
   } as GuardianDeps;
 }
@@ -82,4 +83,16 @@ test("dry-run cycle: stop-loss decision logged but position not closed", async (
   const d = deps({ getOnChainPositions: vi.fn(async () => [oc({ currentValueSol: 0.5 })]), closePosition: vi.fn(async () => ({ success: true, dryRun: true })) });
   await runGuardianCycle(ctx, db, createMutex(), d, 60_000);
   expect(getPosition(db, "pos1")?.status).toBe("open"); // dry-run: not mutated
+});
+
+test("managed flip position routes to the flip path (not evaluateRules)", async () => {
+  const ctx = makeTestContext({ dryRun: false });
+  insertPosition(db, { id: "flip1", pool: "PoolF", base_mint: "MintF", quote_mint: "So111", strategy: "bid_ask_flip", bin_lower: 90, bin_upper: 110, deploy_amount_sol: 1, deploy_params: { managed: "bid_ask_flip", leg: "sol", flipCount: 0, span: 20, baseMint: "MintF" }, deployed_at: 0 });
+  const d = deps({
+    getOnChainPositions: vi.fn(async () => [{ position: "flip1", pool: "PoolF", baseMint: "MintF", lowerBin: 90, upperBin: 110, activeBin: 80, inRange: false, baseAmount: 100, quoteAmount: 0, unclaimedFeeBase: 0, unclaimedFeeQuote: 0, currentValueSol: 1 }]),
+    getWalletBalances: vi.fn(async () => ({ wallet: "w", solBalance: 0, tokens: [{ mint: "MintF", amount: 100, decimals: 6, usd: null }] })),
+  });
+  await runGuardianCycle(ctx, db, createMutex(), d, 60_000);
+  expect(getPosition(db, "flip1")?.status).toBe("closed");
+  expect(d.deployPosition).toHaveBeenCalled();
 });

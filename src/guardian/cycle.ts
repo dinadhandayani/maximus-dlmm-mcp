@@ -8,6 +8,7 @@ import { insertSnapshot, recentSnapshots } from "../db/repos/snapshots.js";
 import { evaluateRules } from "./rules.js";
 import { derivePositionState } from "./state.js";
 import { executeDecision } from "./executor.js";
+import { runFlipPosition } from "./flip.js";
 
 const SNAPSHOT_LOOKBACK = 240;
 
@@ -74,6 +75,17 @@ export async function runGuardianCycle(
       in_range: oc.inRange, fees_sol: oc.unclaimedFeeQuote,
     });
     updatePeakPnl(db, position.id, state.pnlPct);
+
+    let managed = false;
+    try {
+      managed = (JSON.parse(position.deploy_params || "{}") as { managed?: string }).managed === "bid_ask_flip";
+    } catch {
+      managed = false;
+    }
+    if (managed) {
+      await runFlipPosition(ctx, db, mutex, deps, position, oc, state, cfg, now);
+      continue;
+    }
 
     const decision = evaluateRules(state, cfg);
     if (decision.metrics.invalid === true) {
