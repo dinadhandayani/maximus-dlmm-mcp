@@ -1,0 +1,89 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What Maximus is
+
+Maximus manages Meteora **DLMM** liquidity-provider positions on Solana. It is a single long-running daemon that exposes an **MCP tool surface** plus a deterministic **24/7 background guardian**. TypeScript / Node ESM.
+
+**There is no LLM inside Maximus.** The "brain" lives in an external agent harness that calls Maximus's MCP tools. Maximus does two things:
+1. Serves MCP tools (read/research + write/execute) over HTTP for the harness to drive.
+2. Runs the guardian — a timer loop that executes on-chain DIRECTLY (no LLM, no human) on pure rules: STOP_LOSS, TRAILING_TP, OUT_OF_RANGE→rebalance, LOW_YIELD, cooldowns, plus the flip lifecycle for managed positions.
+
+Strategy *selection* is the harness's job. Maximus exposes a strategy knowledge catalog + signals and enforces ONE hard rule: size caps (`sizingGuard`).
+
+## Commands
+
+```bash
+npm run build        # tsc → dist/
+npm test             # vitest run (all tests)
+npm run test:watch   # vitest watch
+npm run typecheck    # tsc --noEmit on src AND test (tsconfig.test.json)
+npm start            # node dist/daemon.js — run after build
+npx vitest run test/guardian/flip.test.ts          # single file
+npx vitest run -t "name of test"                   # single test by name
+```
+
+`postinstall` runs `scripts/patch-anchor.js` — required. The `@meteora-ag/dlmm` / `@coral-xyz/anchor` deps have bare directory imports that break Node ESM (Node 24+); the patch rewrites them. If DLMM import errors appear after `npm install`, re-run `node scripts/patch-anchor.js`.
+
+## Money-safety invariants (do not regress these)
+
+This code signs real Solana transactions. Every change near chain/guardian/mcp must preserve:
+- **One shared tx mutex** serializes ALL signing — guardian loop and MCP write tools share the same `Mutex` (the daemon composition root wires it). Never sign concurrently. The mutex is non-reentrant.
+- **`DRY_RUN` is fail-safe**: defaults true; only the literal string `"false"` goes live. Every signing path is dry-run-guarded (logs, does not mutate).
+- **Fail-safe on bad data**: NaN/Infinity/missing price must never produce a silent STAY that liquidates. Rule engine returns safe decisions; guardian SKIPS base-heavy positions when price is unresolved (a `getActiveBin` failure must NOT yield price 0 → false stop-loss). This exact bug was caught in review — keep the skip.
+- Chain ops return `{ success: false, error }` on throw — the guardian must never crash the loop.
+- Auto-swap on close is capped to the **freed balance delta**, never the whole wallet. Flip redeploy uses only the freed delta too.
+- Deploy does a **bin-array rent preflight** and refuses non-refundable rent.
+- Auth is **fail-closed**: placeholder tokens (e.g. `change-me`) are refused at startup.
+- `update_config` is per-key type-validated — a string written into a numeric key once silently disabled stop-loss. Keep the type checks.
+
+## Architecture (data flow)
+
+External harness → MCP tools → `src/chain/*` (on-chain) + `src/db/*` (state). Guardian loop reads state + chain, applies rules, executes.
+
+```
+src/daemon.ts        Composition root: one mutex shared by guardian + MCP writes; starts guardian timer + HTTP MCP server. main() = `npm start` entrypoint.
+src/config/env.ts    loadEnv — env keys below.
+src/chain/           Anti-corruption boundary over the DLMM SDK.
+  context.ts           ChainContext: injectable sdk/fetch/connection/sendTx. ALL chain code takes this — tests inject mocks, never sign.
+  activeBin, balances, positions   reads (active bin, wallet balances w/ Helius+RPC fallback, on-chain position state + currentValueSol; NO pnl here)
+  deploy, close, claim, swap       lifecycle (deploy std ≤69 bins / wide >69 chunked; close removeLiquidity→close + base→SOL swap; Jupiter swap)
+  range.ts             computeBinRange — price % → bin ids via SDK
+  lifecycleHelpers.ts
+src/db/              better-sqlite3 (NOT JSON files). schema.ts + 8 tables; repos/ per table.
+  Tables: positions, snapshots, decisions, pool_memory, cooldowns, config, token_blacklist, dev_blocklist
+src/screening/       discoverPools (Meteora API) → rejectReason (pure hard filters) → scoreCandidate → screenPools (the screen_pools tool). token.ts = Jupiter research. feeMetrics = LOW_YIELD signal.
+src/guardian/        rules.ts (pure evaluateRules + deriveCooldown), state.ts (derivePositionState: pnl%, peak, OOR streak, minutesOpen), deps.ts (injectable chain ops), executor.ts (executeDecision under mutex), cycle.ts (runGuardianCycle: per-pool price resolver), flip.ts (bid-ask flip lifecycle), scheduler.ts (non-overlapping interval), mutex.ts.
+src/strategy/        catalog.ts (6 named strategies, executableNow flags), sizing.ts (suggestSizing advisory + sizingGuard HARD cap).
+src/mcp/             tools.ts (buildTools — 21 tools), server.ts (registerTools + StreamableHTTP, 401 gate, localhost-bound), auth.ts (checkBearer, fail-closed).
+```
+
+PnL is computed self-contained: on-chain `currentValueSol` + our recorded `deploy_amount_sol` cost basis. NOT from an external Meteora deposit API. Derivation lives in the guardian (`state.ts`), not in `chain/`.
+
+## MCP tools (21)
+
+Read/research: `screen_pools`, `list_positions`, `get_wallet_balance`, `get_active_bin`, `get_token_info`, `get_token_narrative`, `get_recent_decisions`, `get_config`, `get_strategies`, `get_sizing`.
+Config/lists: `update_config`, `blacklist_add/remove`, `blocklist_add/remove`.
+Write/execute (under mutex, log an `actor:"harness"` decision): `deploy_position`, `deploy_token_side`, `deploy_flip`, `close_position`, `claim_fees`, `swap_token`.
+
+The 6 strategies: `tight_range_spot`, `spot_on_dump`, `retrace_bid_ask`, `spot_wide` (evil-panda), `token_side`, `bid_ask_flip` — all executable.
+
+## Conventions
+
+- ESM throughout: relative imports use the `.js` extension (e.g. `./chain/context.js`) even for `.ts` sources.
+- Pure functions for all decision logic (rules, scoring, sizing, state derivation) — fully unit-testable without chain/db. Side effects isolated to executors/repos.
+- Tests mock the SDK via `ChainContext` injection (`test/helpers/chain.ts`). No test signs a real tx or hits a network.
+- Node 26 env: `better-sqlite3` pinned `^12`, `@types/node` `^22`.
+
+## Env vars (`.env`, see `.env.example`)
+
+`WALLET_PRIVATE_KEY`, `RPC_URL`, `HELIUS_API_KEY`, `JUPITER_API_KEY`, `MCP_PORT` (8080), `MCP_AUTH_TOKEN` (must NOT be the placeholder), `DB_PATH`, `DRY_RUN` (default true), `LOG_LEVEL`.
+
+## Workflow / design docs
+
+Build was a documented sequence: brainstorm → spec (`docs/superpowers/specs/`) → plan (`docs/superpowers/plans/`) → subagent-driven TDD (fresh subagent per task + spec/quality review). Read the design spec `docs/superpowers/specs/2026-06-15-maximus-dlmm-mcp-design.md` for full rationale. Some logic is selectively ported from the `../meridian` reference (a 14.5k-line autonomous LLM DLMM agent).
+
+## State / not-yet-done
+
+Core build + all strategy work complete (~191 tests, typecheck + build clean). Pending and requiring live/user action: real-RPC `DRY_RUN=true` end-to-end smoke test (unit tests mock the SDK); wire the external LLM harness to the MCP endpoint; flip-timing + hysteresis validation against real pools; v2 learning layer (perf data already recorded in `pool_memory`).
