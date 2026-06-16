@@ -8,4 +8,5 @@ test("realGuardianDeps wires the real chain + screening fns", () => {
   expect(typeof d.getPoolFeePerTvl24h).toBe("function");
   expect(typeof d.closePosition).toBe("function");
   expect(typeof d.deployPosition).toBe("function");
+  expect(typeof d.getWalletBalances).toBe("function");
 });

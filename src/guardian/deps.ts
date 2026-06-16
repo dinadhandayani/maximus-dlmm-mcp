@@ -3,6 +3,7 @@ import { getActiveBin } from "../chain/activeBin.js";
 import { closePosition } from "../chain/close.js";
 import { deployPosition } from "../chain/deploy.js";
 import { getPoolFeePerTvl24h } from "../screening/feeMetrics.js";
+import { getWalletBalances } from "../chain/balances.js";
 
 /**
  * The chain/screening operations the guardian needs, injected so the runtime is
@@ -17,8 +18,9 @@ export interface GuardianDeps {
   getPoolFeePerTvl24h: typeof getPoolFeePerTvl24h;
   closePosition: typeof closePosition;
   deployPosition: typeof deployPosition;
+  getWalletBalances: typeof getWalletBalances;
 }
 
 export function realGuardianDeps(): GuardianDeps {
-  return { getOnChainPositions, getActiveBin, getPoolFeePerTvl24h, closePosition, deployPosition };
+  return { getOnChainPositions, getActiveBin, getPoolFeePerTvl24h, closePosition, deployPosition, getWalletBalances };
 }
