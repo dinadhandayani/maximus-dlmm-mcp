@@ -145,3 +145,34 @@ test("deploy_position refuses an oversized deploy (sizing guard), no chain call"
   expect(created).not.toHaveBeenCalled();
   expect(recentDecisions(db, 5)[0].action).toBe("deploy_position");
 });
+
+test("deploy_position resolves rangePct to bins via computeBinRange", async () => {
+  const initSpy = vi.fn(async () => ({}));
+  const sdk = {
+    DLMM: { create: async () => ({
+      lbPair: { binStep: 100, tokenXMint: { toString: () => "MintX" }, tokenYMint: { toString: () => "So111" } },
+      getActiveBin: async () => ({ binId: 1000, price: "1" }),
+      fromPricePerLamport: (n: number) => n,
+      initializePositionAndAddLiquidityByStrategy: initSpy,
+      addLiquidityByStrategyChunkable: vi.fn(async () => [{}]),
+      createExtendedEmptyPosition: vi.fn(async () => [{}]),
+    }), getAllLbPairPositionsByUser: async () => new Map() },
+    StrategyType: { Spot: 0, Curve: 1, BidAsk: 2 },
+    getBinIdFromPrice: (price: number) => Math.round(price * 1000),
+    getPriceOfBinByBinId: () => ({ toString: () => "0" }),
+    getBinArrayKeysCoverage: () => [{}],
+    getBinArrayIndexesCoverage: () => [],
+    BIN_ARRAY_FEE: 0.071,
+  } as any;
+  const ctx = makeTestContext({
+    dryRun: true, sdk,
+    connection: { getBalance: async () => 1000_000_000_000, getParsedTokenAccountsByOwner: async () => ({ value: [] }), getMultipleAccountsInfo: async () => [{ data: [] }] } as any,
+  });
+  const res = (await tools.deploy_position.handler(tc(ctx), {
+    poolAddress: "9zVTizXqYsvW5krytQgeMhDyGNb7KnMW9kDF7ooS2ndC",
+    baseMint: "MintX", strategy: "spot", amountSol: 1, binsBelow: 5, binsAbove: 5,
+    mcap: 5_000_000, rangePctLower: -10, rangePctUpper: 10,
+  })) as { success: boolean; dryRun?: boolean; lowerBinId?: number; upperBinId?: number };
+  expect(res.lowerBinId).toBe(900);
+  expect(res.upperBinId).toBe(1100);
+});

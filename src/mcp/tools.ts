@@ -7,6 +7,7 @@ import { getWalletBalances } from "../chain/balances.js";
 import { getActiveBin } from "../chain/activeBin.js";
 import { getOnChainPositions } from "../chain/positions.js";
 import { deployPosition } from "../chain/deploy.js";
+import { computeBinRange } from "../chain/range.js";
 import { closePosition } from "../chain/close.js";
 import { claimFees } from "../chain/claim.js";
 import { swapToken } from "../chain/swap.js";
@@ -180,6 +181,8 @@ export function buildTools(): Record<string, ToolDef> {
         poolAddress: z.string(), baseMint: z.string(), strategy: STRATEGY.default("spot"),
         amountSol: z.number().positive(), mcap: z.number(), binsBelow: z.number().int().nonnegative().default(10),
         binsAbove: z.number().int().nonnegative().default(10), reason: z.string().optional(),
+        rangePctLower: z.number().optional(),
+        rangePctUpper: z.number().optional(),
       },
       handler: (t, a) =>
         t.mutex.runExclusive(async () => {
@@ -199,16 +202,27 @@ export function buildTools(): Record<string, ToolDef> {
             });
             return { success: false, error: guard.reason };
           }
+          let binsBelow = a.binsBelow as number;
+          let binsAbove = a.binsAbove as number;
+          if (a.rangePctLower !== undefined && a.rangePctUpper !== undefined) {
+            try {
+              const r = await computeBinRange(t.ctx, a.poolAddress as string, a.rangePctLower as number, a.rangePctUpper as number);
+              binsBelow = r.binsBelow;
+              binsAbove = r.binsAbove;
+            } catch (e) {
+              return { success: false, error: e instanceof Error ? e.message : String(e) };
+            }
+          }
           const res = await deployPosition(t.ctx, {
             poolAddress: a.poolAddress as string, strategy: a.strategy as "spot" | "curve" | "bid_ask",
-            amountSol: a.amountSol as number, binsBelow: a.binsBelow as number, binsAbove: a.binsAbove as number,
+            amountSol: a.amountSol as number, binsBelow, binsAbove,
           });
           if (res.success && res.position && !t.ctx.dryRun) {
             insertPosition(t.db, {
               id: res.position, pool: a.poolAddress as string, base_mint: a.baseMint as string, quote_mint: SOL_MINT,
               strategy: a.strategy as string, bin_lower: res.lowerBinId ?? 0, bin_upper: res.upperBinId ?? 0,
               deploy_amount_sol: a.amountSol as number,
-              deploy_params: { strategy: a.strategy, binsBelow: a.binsBelow, binsAbove: a.binsAbove, amountSol: a.amountSol },
+              deploy_params: { strategy: a.strategy, binsBelow, binsAbove, amountSol: a.amountSol },
               deployed_at: now,
             });
             recordDeploy(t.db, a.poolAddress as string, now);
