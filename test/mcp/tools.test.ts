@@ -24,7 +24,7 @@ function tc(ctx: ChainContext) {
 
 test("registry exposes the expected tool names", () => {
   const names = Object.keys(tools);
-  for (const n of ["screen_pools", "list_positions", "get_wallet_balance", "get_active_bin", "get_token_info", "get_token_narrative", "get_recent_decisions", "get_config", "update_config", "deploy_position", "close_position", "claim_fees", "swap_token", "blacklist_add", "blacklist_remove", "blocklist_add", "blocklist_remove"]) {
+  for (const n of ["screen_pools", "list_positions", "get_wallet_balance", "get_active_bin", "get_token_info", "get_token_narrative", "get_recent_decisions", "get_config", "update_config", "get_screening_config", "update_screening_config", "deploy_position", "close_position", "claim_fees", "swap_token", "blacklist_add", "blacklist_remove", "blocklist_add", "blocklist_remove"]) {
     expect(names).toContain(n);
   }
 });
@@ -35,6 +35,28 @@ test("update_config sets a known key and rejects unknown", async () => {
   expect(getConfig(db).slPct).toBe(-30);
   const bad = await tools.update_config.handler(tc(ctx), { key: "nope", value: 1 }) as { success: boolean };
   expect(bad.success).toBe(false);
+});
+
+test("update_screening_config sets a key, rejects bad type and unknown key", async () => {
+  const ctx = makeTestContext();
+  const ok = await tools.update_screening_config.handler(tc(ctx), { key: "minMcap", value: 50_000 }) as { success: boolean };
+  expect(ok.success).toBe(true);
+  const cfg = await tools.get_screening_config.handler(tc(ctx), {}) as { minMcap: number };
+  expect(cfg.minMcap).toBe(50_000);
+
+  const badType = await tools.update_screening_config.handler(tc(ctx), { key: "minMcap", value: "x" }) as { success: boolean };
+  expect(badType.success).toBe(false);
+  const badKey = await tools.update_screening_config.handler(tc(ctx), { key: "slPct", value: 1 }) as { success: boolean };
+  expect(badKey.success).toBe(false);
+});
+
+test("update_screening_config handles nullable and array keys", async () => {
+  const ctx = makeTestContext();
+  await tools.update_screening_config.handler(tc(ctx), { key: "maxTvl", value: null });
+  await tools.update_screening_config.handler(tc(ctx), { key: "blockedLaunchpads", value: ["pump.fun"] });
+  const cfg = await tools.get_screening_config.handler(tc(ctx), {}) as { maxTvl: number | null; blockedLaunchpads: string[] };
+  expect(cfg.maxTvl).toBeNull();
+  expect(cfg.blockedLaunchpads).toEqual(["pump.fun"]);
 });
 
 test("blacklist_add adds the mint", async () => {

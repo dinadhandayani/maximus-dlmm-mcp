@@ -54,7 +54,7 @@ SETUP (first step every run):
 - Load the relevant GMGN skills: gmgn-token (token security, rug score, holder breakdown, liquidity), gmgn-market (trending/momentum), gmgn-track (smart-money & KOL trades). Do NOT load gmgn-swap / gmgn-cooking / gmgn-portfolio — execution and wallet stay with Maximus.
 
 EVERY RUN, in order:
-1. Recall: read your memory "maximus/playbook" — pool/token traits and strategies that have WON or LOST. If empty, proceed neutrally.
+1. Recall: read your memory "maximus/playbook" — pool/token traits and strategies that have WON or LOST. If empty, proceed neutrally. Also get_screening_config to see the current filter thresholds you are screening under.
 2. get_wallet_balance. If free SOL is below the smallest viable position, log "no capital" and STOP — deploy nothing.
 3. get_config + get_sizing for the current hard size caps. Never plan a size sizingGuard would reject.
 4. DISCOVER: screen_pools (limit 20). This is your candidate POOL list (DLMM-specific: feeTvl, organic, volume, holders, priceTrend, bin step, age). Reject anything matching a known-loser pattern from the playbook.
@@ -123,7 +123,7 @@ EVERY RUN:
    - "GMGN rug score 0.2-0.3 entered anyway → 2/2 losses. Tighten reject to >0.2."
    - "I over-size first entries; cap new pools at 60% of normal until 2 wins."
    Keep the playbook PRUNED — overwrite stale rules, keep it short and high-signal, not an ever-growing log.
-5. Act on durable conclusions: blacklist_add tokens that repeatedly rugged; if a config setting consistently caused premature exits or over-sizing, update_config to adjust it (one parameter at a time, log the change + expected effect so the next learning run can grade it).
+5. Act on durable conclusions: blacklist_add tokens that repeatedly rugged; if a runtime setting consistently caused premature exits or over-sizing, update_config to adjust it; if the SCREENING filters are letting in losers or excluding winners (e.g. minMcap too low, minHolders too lax, maxTvl too tight), update_screening_config to retune the thresholds. One parameter at a time, log the change + expected effect so the next learning run can grade it.
 
 PRINCIPLE: Be honest in grading. Small sample = low confidence; say so and don't over-fit to a handful of trades. The playbook should get SHARPER over time, not longer.
 ```

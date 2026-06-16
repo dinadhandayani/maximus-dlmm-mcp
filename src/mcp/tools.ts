@@ -17,6 +17,8 @@ import { listOpenPositions, getPosition, insertPosition, closePosition as dbClos
 import { recordDeploy } from "../db/repos/poolMemory.js";
 import { appendDecision, recentDecisions } from "../db/repos/decisions.js";
 import { getConfig, setConfig, DEFAULT_CONFIG, type RuntimeConfig } from "../db/repos/config.js";
+import { getScreeningConfig, setScreeningConfig, validateScreeningValue } from "../db/repos/screeningConfig.js";
+import type { ScreeningConfig } from "../screening/types.js";
 import { blacklistAdd, blacklistRemove, blocklistAdd, blocklistRemove } from "../db/repos/lists.js";
 import { STRATEGIES } from "../strategy/catalog.js";
 import { suggestSizing, sizingGuard } from "../strategy/sizing.js";
@@ -43,7 +45,7 @@ export function buildTools(): Record<string, ToolDef> {
     screen_pools: {
       description: "Discover and rank candidate DLMM pools (excludes held/cooldown/blacklisted).",
       inputSchema: { limit: z.number().int().positive().max(50).optional() },
-      handler: (t, a) => screenPools(t.ctx, t.db, { limit: a.limit as number | undefined }),
+      handler: (t, a) => screenPools(t.ctx, t.db, { limit: a.limit as number | undefined, config: getScreeningConfig(t.db) }),
     },
     list_positions: {
       description: "List open positions with current on-chain value and PnL%.",
@@ -151,6 +153,25 @@ export function buildTools(): Record<string, ToolDef> {
         }
         setConfig(t.db, key as keyof RuntimeConfig, value as RuntimeConfig[keyof RuntimeConfig]);
         return { success: true, key, value };
+      },
+    },
+    get_screening_config: {
+      description: "Get the current pool-screening filter config (merged over defaults).",
+      inputSchema: {},
+      handler: async (t) => getScreeningConfig(t.db),
+    },
+    update_screening_config: {
+      description: "Update one pool-screening filter key (e.g. minMcap, maxTvl, minHolders, blockedLaunchpads, timeframe). Affects what screen_pools returns.",
+      inputSchema: {
+        key: z.string(),
+        value: z.union([z.number(), z.string(), z.null(), z.array(z.string())]),
+      },
+      handler: async (t, a) => {
+        const key = a.key as string;
+        const v = validateScreeningValue(key, a.value);
+        if (!v.ok) return { success: false, error: v.error };
+        setScreeningConfig(t.db, key as keyof ScreeningConfig, v.value as ScreeningConfig[keyof ScreeningConfig]);
+        return { success: true, key, value: v.value };
       },
     },
     blacklist_add: {

@@ -61,10 +61,12 @@ src/mcp/             tools.ts (buildTools — 21 tools), server.ts (registerTool
 
 PnL is computed self-contained: on-chain `currentValueSol` + our recorded `deploy_amount_sol` cost basis. NOT from an external Meteora deposit API. Derivation lives in the guardian (`state.ts`), not in `chain/`.
 
-## MCP tools (21)
+## MCP tools (23)
 
-Read/research: `screen_pools`, `list_positions`, `get_wallet_balance`, `get_active_bin`, `get_token_info`, `get_token_narrative`, `get_recent_decisions`, `get_config`, `get_strategies`, `get_sizing`.
-Config/lists: `update_config`, `blacklist_add/remove`, `blocklist_add/remove`.
+Read/research: `screen_pools`, `list_positions`, `get_wallet_balance`, `get_active_bin`, `get_token_info`, `get_token_narrative`, `get_recent_decisions`, `get_config`, `get_screening_config`, `get_strategies`, `get_sizing`.
+Config/lists: `update_config`, `update_screening_config`, `blacklist_add/remove`, `blocklist_add/remove`.
+
+Two config stores: `update_config` edits `RuntimeConfig` (guardian/sizing knobs); `update_screening_config` edits `ScreeningConfig` (pool filter thresholds). Both persist in the `config` table — screening keys carry a `screening.` prefix so they never collide. `screen_pools` reads `getScreeningConfig` each call, so filter edits take effect immediately. Both update tools are per-key type-validated (anti-poison).
 Write/execute (under mutex, log an `actor:"harness"` decision): `deploy_position`, `deploy_token_side`, `deploy_flip`, `close_position`, `claim_fees`, `swap_token`.
 
 The 6 strategies: `tight_range_spot`, `spot_on_dump`, `retrace_bid_ask`, `spot_wide` (evil-panda), `token_side`, `bid_ask_flip` — all executable.
