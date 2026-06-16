@@ -93,7 +93,7 @@ test("get_strategies returns the catalog and filters executableOnly", async () =
   const all = (await tools.get_strategies.handler(tc(ctx), {})) as { id: string }[];
   expect(all.length).toBe(6);
   const exec = (await tools.get_strategies.handler(tc(ctx), { executableOnly: true })) as { id: string }[];
-  expect(exec.map((s) => s.id).sort()).toEqual(["retrace_bid_ask", "spot_on_dump", "spot_wide", "tight_range_spot"]);
+  expect(exec.map((s) => s.id).sort()).toEqual(["retrace_bid_ask", "spot_on_dump", "spot_wide", "tight_range_spot", "token_side"]);
 });
 
 test("update_config accepts the string sizingMode", async () => {

@@ -8,7 +8,7 @@ test("catalog has the six named strategies", () => {
 
 test("executableNow is false exactly for token_side and bid_ask_flip", () => {
   const notExecutable = STRATEGIES.filter((s) => !s.executableNow).map((s) => s.id).sort();
-  expect(notExecutable).toEqual(["bid_ask_flip", "token_side"]);
+  expect(notExecutable).toEqual(["bid_ask_flip"]);
 });
 
 test("every strategy has required fields", () => {
@@ -26,4 +26,13 @@ test("every strategy has required fields", () => {
 
 test("bid_ask_flip is the only managed strategy", () => {
   expect(STRATEGIES.filter((s) => s.managed).map((s) => s.id)).toEqual(["bid_ask_flip"]);
+});
+
+test("token_side is now executable", () => {
+  expect(STRATEGIES.find((s) => s.id === "token_side")?.executableNow).toBe(true);
+});
+
+test("spot_wide carries a true rangePct recipe", () => {
+  const sw = STRATEGIES.find((s) => s.id === "spot_wide");
+  expect(sw?.range.rangePct).toEqual({ lowerPct: -85, upperPct: 0 });
 });

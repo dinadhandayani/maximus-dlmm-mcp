@@ -4,6 +4,7 @@ export type StratType = "spot" | "bid_ask" | "curve";
 export interface RangeRecipe {
   binsBelow: number;
   binsAbove: number;
+  rangePct?: { lowerPct: number; upperPct: number };
   note?: string;
 }
 
@@ -83,7 +84,7 @@ export const STRATEGIES: StrategyDef[] = [
     stages: [3],
     side: "sol",
     strategyType: "spot",
-    range: { binsBelow: 60, binsAbove: 0, note: "approximates -80%/-90%; refined by the %-range helper (sub-project 2)" },
+    range: { binsBelow: 60, binsAbove: 0, rangePct: { lowerPct: -85, upperPct: 0 }, note: "true range via rangePct; binsBelow is the fallback" },
     entrySignals: [{ signal: "priceChangePct", op: ">=", value: 0, note: "token pumping; mcap-capped by sizingGuard" }],
     managed: false,
     executableNow: true,
@@ -98,7 +99,7 @@ export const STRATEGIES: StrategyDef[] = [
     range: { binsBelow: 0, binsAbove: 25 },
     entrySignals: [{ signal: "token", note: "runner at bottom, or dumped 50-70% with healthy community" }],
     managed: false,
-    executableNow: false,
+    executableNow: true,
     riskNote: "Holds the token (bought first); directional risk on top of LP. Execution lands in sub-project 2.",
   },
   {
