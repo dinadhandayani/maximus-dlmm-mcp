@@ -49,7 +49,8 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
   }
 
   // 3. OUT_OF_RANGE — re-center once it has stayed out long enough.
-  if (!s.inRange && s.minutesOutOfRange >= c.oorWaitMinutes) {
+  // Skip for token-side single-side positions that are out of range by design.
+  if (!s.skipOor && !s.inRange && s.minutesOutOfRange >= c.oorWaitMinutes) {
     return {
       action: "REBALANCE",
       rule: "OUT_OF_RANGE",

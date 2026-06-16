@@ -34,6 +34,12 @@ export function derivePositionState(
   snapshotsNewestFirst: SnapshotRow[],
   now: number,
 ): PositionState {
+  let skipOor = false;
+  try {
+    skipOor = (JSON.parse(position.deploy_params || "{}") as { side?: string }).side === "token";
+  } catch {
+    skipOor = false;
+  }
   const impliedPrice = onChain.baseAmount > 0 ? (onChain.currentValueSol - onChain.quoteAmount) / onChain.baseAmount : 0;
   const feeValueSol = onChain.unclaimedFeeQuote + onChain.unclaimedFeeBase * impliedPrice;
   const totalValueSol = onChain.currentValueSol + feeValueSol;
@@ -49,5 +55,6 @@ export function derivePositionState(
     minutesOutOfRange,
     feePerTvl24h,
     minutesOpen,
+    skipOor,
   };
 }

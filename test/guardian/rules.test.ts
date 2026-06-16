@@ -142,3 +142,15 @@ test("Infinity input is handled deterministically without throwing", () => {
 test("LOW_YIELD does NOT fire exactly at threshold (exclusive <)", () => {
   expect(evaluateRules({ ...healthy, feePerTvl24h: 0.05, minutesOpen: 200 }, cfg).action).toBe("STAY");
 });
+
+test("OUT_OF_RANGE is skipped when skipOor is set (token-side positions)", () => {
+  const oor = { ...healthy, inRange: false, minutesOutOfRange: 60, skipOor: true };
+  const d = evaluateRules(oor, cfg);
+  expect(d.rule).not.toBe("OUT_OF_RANGE");
+  expect(d.action).toBe("STAY");
+});
+
+test("STOP_LOSS still fires for a skipOor position", () => {
+  const d = evaluateRules({ ...healthy, pnlPct: -25, skipOor: true }, cfg);
+  expect(d.rule).toBe("STOP_LOSS");
+});

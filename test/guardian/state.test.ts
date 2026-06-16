@@ -58,3 +58,13 @@ test("minutesOutOfRange: stops at the most recent in-range snapshot", () => {
   ];
   expect(minutesOutOfRangeFromSnapshots(false, snaps, 160_000)).toBeCloseTo(1);
 });
+
+test("skipOor is true when deploy_params.side is token", () => {
+  const p = posRow({ deploy_params: JSON.stringify({ side: "token" }) });
+  expect(derivePositionState(p, onchain(), 0.1, [], 0).skipOor).toBe(true);
+});
+
+test("skipOor is false for a normal SOL-side position", () => {
+  const p = posRow({ deploy_params: JSON.stringify({ side: "sol" }) });
+  expect(derivePositionState(p, onchain(), 0.1, [], 0).skipOor).toBe(false);
+});

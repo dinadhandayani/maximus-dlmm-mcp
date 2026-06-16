@@ -18,6 +18,7 @@ export interface PositionState {
   minutesOutOfRange: number; // consecutive minutes currently out of range (0 if in range)
   feePerTvl24h: number;      // trailing 24h fee yield over TVL
   minutesOpen: number;       // age of the position in minutes
+  skipOor?: boolean; // true for single-side token positions that are out of range by design
 }
 
 /** The subset of runtime config the rule engine reads. */
