@@ -150,7 +150,7 @@ export async function runFlipPosition(
     const fresh = getPosition(db, position.id);
     if (!fresh || fresh.status !== "open") return;
 
-    const params = JSON.parse(position.deploy_params || "{}") as { leg?: FlipLeg; flipCount?: number; span?: number };
+    const params = JSON.parse(fresh.deploy_params || "{}") as { leg?: FlipLeg; flipCount?: number; span?: number };
     const fp: FlipParams = { leg: params.leg ?? "sol", flipCount: params.flipCount ?? 0, span: params.span ?? 20 };
 
     if (state.pnlPct <= cfg.slPct) {

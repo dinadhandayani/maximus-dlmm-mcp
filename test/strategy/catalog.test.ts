@@ -6,7 +6,7 @@ test("catalog has the six named strategies", () => {
   expect(ids).toEqual(["bid_ask_flip", "retrace_bid_ask", "spot_on_dump", "spot_wide", "tight_range_spot", "token_side"]);
 });
 
-test("executableNow is false exactly for token_side and bid_ask_flip", () => {
+test("all strategies are now executable", () => {
   const notExecutable = STRATEGIES.filter((s) => !s.executableNow).map((s) => s.id).sort();
   expect(notExecutable).toEqual([]);
 });

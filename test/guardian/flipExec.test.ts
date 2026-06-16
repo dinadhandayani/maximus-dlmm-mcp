@@ -94,3 +94,39 @@ test("dry-run: logs but does not mutate position or redeploy", async () => {
   expect(getPosition(db, "pos1")?.status).toBe("open");
   expect(recentDecisions(db, 5)[0].action).toBe("flip");
 });
+
+test("FLIP_TO_SOL: closes (skipSwap) and redeploys SOL bids with freed SOL delta", async () => {
+  // token-leg position, active risen above the range
+  insertPosition(db, { id: "tok1", pool: "PoolA", base_mint: "MintX", quote_mint: "So111", strategy: "bid_ask_flip", bin_lower: 100, bin_upper: 120, deploy_amount_sol: 1, deploy_params: { managed: "bid_ask_flip", leg: "token", flipCount: 1, span: 20, baseMint: "MintX" }, deployed_at: 0 });
+  const close = vi.fn(async () => ({ success: true, txs: ["SIG"] }));
+  const deploy = vi.fn(async () => ({ success: true, position: "tok2", lowerBinId: 110, upperBinId: 130 }));
+  const getBal = vi.fn();
+  getBal.mockResolvedValueOnce({ wallet: "w", solBalance: 1, tokens: [] });   // before close
+  getBal.mockResolvedValueOnce({ wallet: "w", solBalance: 4, tokens: [] });   // after close: +3 SOL freed
+  const d = deps({ closePosition: close, deployPosition: deploy, getWalletBalances: getBal });
+  const ctx = makeTestContext({ dryRun: false });
+  const ocTok: OnChainPosition = { position: "tok1", pool: "PoolA", baseMint: "MintX", lowerBin: 100, upperBin: 120, activeBin: 130, inRange: false, baseAmount: 0, quoteAmount: 4, unclaimedFeeBase: 0, unclaimedFeeQuote: 0, currentValueSol: 4 };
+  await runFlipPosition(ctx, db, createMutex(), d, getPosition(db, "tok1")!, ocTok, state(5), getConfig(db), 1000);
+  expect((close.mock.calls[0] as unknown[])[1]).toMatchObject({ skipSwap: true });
+  const dp = (deploy.mock.calls[0] as unknown[])[1] as { amountSol: number; binsBelow: number; binsAbove: number };
+  expect(dp.amountSol).toBe(3);   // freed SOL delta (4-1)
+  expect(dp.binsBelow).toBe(20);  // span
+  expect(dp.binsAbove).toBe(0);
+  expect(getPosition(db, "tok1")?.status).toBe("closed");
+  expect(JSON.parse(getPosition(db, "tok2")!.deploy_params)).toMatchObject({ leg: "sol", flipCount: 2 });
+});
+
+test("redeploy failure: old position closed, no new position, capital safe", async () => {
+  const close = vi.fn(async () => ({ success: true, txs: ["SIG"] }));
+  const deploy = vi.fn(async () => ({ success: false, error: "deploy failed" }));
+  const getBal = vi.fn();
+  getBal.mockResolvedValueOnce({ wallet: "w", solBalance: 1, tokens: [{ mint: "MintX", amount: 0, decimals: 6, usd: null }] });
+  getBal.mockResolvedValueOnce({ wallet: "w", solBalance: 1, tokens: [{ mint: "MintX", amount: 500, decimals: 6, usd: null }] });
+  const d = deps({ closePosition: close, deployPosition: deploy, getWalletBalances: getBal });
+  const ctx = makeTestContext({ dryRun: false });
+  await runFlipPosition(ctx, db, createMutex(), d, getPosition(db, "pos1")!, oc({ activeBin: 80 }), state(5), getConfig(db), 1000);
+  expect(getPosition(db, "pos1")?.status).toBe("closed"); // old closed
+  // no new open position exists
+  const { listOpenPositions } = await import("../../src/db/repos/positions.js");
+  expect(listOpenPositions(db)).toHaveLength(0);
+});
