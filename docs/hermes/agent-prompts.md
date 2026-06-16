@@ -30,6 +30,8 @@ All three prompts share Hermes's persistent memory. Maximus stores no learning (
 - `maximus/playbook` — distilled, pruned rules read by screening/management.
 - `maximus/open-log` — every deploy decision + thesis.
 - `maximus/closed-log` — every close + realized outcome, matched back to thesis.
+- `maximus/regime-watch` — pending regime-drift observations (management hysteresis; first sighting parked here, acted on only if it persists to the next cycle).
+- `maximus/drift-cooldown` — pools recently closed for regime drift; screening must not re-enter the same pool with the same strategy for the cooldown window (ping-pong guard).
 
 ## GMGN skills
 
@@ -54,7 +56,7 @@ SETUP (first step every run):
 - Load the relevant GMGN skills: gmgn-token (token security, rug score, holder breakdown, liquidity), gmgn-market (trending/momentum), gmgn-track (smart-money & KOL trades). Do NOT load gmgn-swap / gmgn-cooking / gmgn-portfolio — execution and wallet stay with Maximus.
 
 EVERY RUN, in order:
-1. Recall: read your memory "maximus/playbook" — pool/token traits and strategies that have WON or LOST. If empty, proceed neutrally. Also get_screening_config to see the current filter thresholds you are screening under.
+1. Recall: read your memory "maximus/playbook" — pool/token traits and strategies that have WON or LOST. If empty, proceed neutrally. Also get_screening_config to see the current filter thresholds you are screening under. Read "maximus/drift-cooldown": for any pool listed there whose cooldown is still active, do NOT re-enter it with the SAME strategy that was just closed (a different strategy fitting the NEW regime is allowed) — this stops drift-close ping-pong.
 2. get_wallet_balance. If free SOL is below the smallest viable position, log "no capital" and STOP — deploy nothing.
 3. get_config + get_sizing for the current hard size caps. Never plan a size sizingGuard would reject.
 4. DISCOVER: screen_pools (limit 20). This is your candidate POOL list (DLMM-specific: feeTvl, organic, volume, holders, priceTrend, bin step, age). Reject anything matching a known-loser pattern from the playbook.
@@ -92,13 +94,17 @@ EVERY RUN, in order:
    a. Claim: if accrued fees are meaningful relative to a claim's cost, call claim_fees. Don't claim dust.
    b. Safety re-check: for positions showing odd action, gmgn-token — if the held token has started rugging (rug score jumped, liquidity pulled, dev/bundler dumping) and the guardian hasn't acted, close_position now.
    c. Narrative check: for positions up materially or moving oddly, get_token_narrative + get_active_bin. If the thesis has BROKEN (narrative dead, volume collapsed) and the guardian hasn't acted, close_position — judgment exits the guardian's rules can't see.
-   d. Healthy + in-range + earning → leave it. Do not churn.
+   d. Regime-drift check (SHAPE mismatch on a still-HEALTHY token — distinct from b/c which handle rug/thesis-break): the strategy shape is fixed at deploy and cannot be edited in place; changing it means close + redeploy. So only act on CLEAR, PERSISTENT drift, never noise. The token must still be healthy (passed b and c). Detect drift when the entry regime has flipped AND the chosen shape now works against the position — e.g. deployed tight_range_spot for a ranging token that is now in a sustained trend (liquidity stuck out-of-range, fees stalled), or spot_on_dump for a "bounce" that became a sustained downtrend. Confirm with gmgn-market regime + get_active_bin + price trend.
+      - HYSTERESIS (mandatory, prevents churn): on FIRST detection do NOT close. Write a note to memory "maximus/regime-watch": pool, observed new regime, this cycle's timestamp. Only if the SAME drift is still present on the NEXT management cycle (~10 min later, two consecutive observations) do you close_position to SOL. Clear the regime-watch note when drift resolves or after acting.
+      - Do NOT redeploy here — let the 15-min screening run re-enter with the regime-appropriate strategy. On close, write "maximus/drift-cooldown": pool + closed strategy + timestamp, so screening does not immediately re-enter the SAME pool with the SAME strategy (ping-pong guard).
+      - If the guardian is mid-rebalance/flip on this position (per get_recent_decisions), skip — do not stack a drift-close on top.
+   e. Healthy + in-range + earning → leave it. Do not churn.
 4. Capital recycling: redeployment of freed SOL is the 15-min screening run's job — do not deploy here.
 5. swap_token only to convert stranded non-SOL dust back to SOL when it blocks a clean close.
 
 HARD RULES:
 - Never fight the guardian. If get_recent_decisions shows it just acted on a position, respect that — no immediate reversal.
-- For EVERY position the guardian or you closed, append the OUTCOME to "maximus/closed-log": pool, strategy, realized PnL%, hold time, and WHY it ended (hit TP / stopped out / thesis broke / rugged / out-of-range). Match it back to the thesis in "maximus/open-log". This is the raw data the learning run consumes.
+- For EVERY position the guardian or you closed, append the OUTCOME to "maximus/closed-log": pool, strategy, realized PnL%, hold time, and WHY it ended (hit TP / stopped out / thesis broke / rugged / out-of-range / regime drift). Match it back to the thesis in "maximus/open-log". This is the raw data the learning run consumes.
 - When unsure, do nothing. Holding a healthy position is the default.
 ```
 
@@ -115,6 +121,7 @@ EVERY RUN:
 3. Find patterns across the full history, not single trades:
    - Which pool TRAITS (bin step ranges, feeTvl bands, organic/volume/holder thresholds, age, priceTrend, GMGN rug-score bands) precede wins vs losses?
    - Which STRATEGY fits which market regime best? Where did I misclassify the regime?
+   - Regime-drift closes: were they JUSTIFIED (the redeployed position did better) or premature CHURN (the original would have recovered, and I burned fees/rent for nothing)? If drift-closes keep losing, the management hysteresis is too aggressive — note it.
    - Where did sizing hurt — too big into volatility, too small to matter?
    - Which tokens/devs repeatedly disappoint?
 4. WRITE the distilled lessons to memory "maximus/playbook" as concrete, actionable rules the screening and management runs will read next cycle. Example shape:
