@@ -43,3 +43,9 @@ test("sizing defaults seed and sizingMode round-trips as a string", () => {
   setConfig(db, "sizingMode", "compound");
   expect(getConfig(db).sizingMode).toBe("compound");
 });
+
+test("maxFlips default seeds", () => {
+  expect(DEFAULT_CONFIG.maxFlips).toBe(6);
+  seedDefaults(db);
+  expect(getConfig(db).maxFlips).toBe(6);
+});

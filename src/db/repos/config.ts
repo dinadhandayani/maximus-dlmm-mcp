@@ -22,6 +22,7 @@ export interface RuntimeConfig {
   lowMcapThreshold: number;     // mcap below this is "low"
   lowMcapMaxSol: number;        // hard cap for low-mcap positions
   maxPositionSol: number;       // global hard cap
+  maxFlips: number;             // max times a position may be flipped
 }
 
 export const DEFAULT_CONFIG: RuntimeConfig = {
@@ -43,6 +44,7 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   lowMcapThreshold: 1_000_000,
   lowMcapMaxSol: 40,
   maxPositionSol: 100,
+  maxFlips: 6,
 };
 
 export function seedDefaults(db: Database): void {
