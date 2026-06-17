@@ -23,6 +23,9 @@ export interface RuntimeConfig {
   lowMcapMaxSol: number;        // hard cap for low-mcap positions
   maxPositionSol: number;       // global hard cap
   maxFlips: number;             // max times a position may be flipped
+  // ── entry economics gate (advisory; see strategy/entry.ts + check_entry tool) ──
+  minEntryVol24hUsd: number;    // pool 24h volume floor (dead-pool kill)
+  minEntryDailyYieldPct: number; // size-diluted daily fee-yield hurdle
 }
 
 export const DEFAULT_CONFIG: RuntimeConfig = {
@@ -45,6 +48,8 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   lowMcapMaxSol: 40,
   maxPositionSol: 100,
   maxFlips: 6,
+  minEntryVol24hUsd: 50_000,
+  minEntryDailyYieldPct: 1.0,
 };
 
 export function seedDefaults(db: Database): void {

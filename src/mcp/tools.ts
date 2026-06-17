@@ -23,6 +23,7 @@ import type { ScreeningConfig } from "../screening/types.js";
 import { blacklistAdd, blacklistRemove, blocklistAdd, blocklistRemove } from "../db/repos/lists.js";
 import { STRATEGIES } from "../strategy/catalog.js";
 import { suggestSizing, sizingGuard } from "../strategy/sizing.js";
+import { entryGate } from "../strategy/entry.js";
 
 export interface ToolContext {
   ctx: ChainContext;
@@ -146,6 +147,32 @@ export function buildTools(): Record<string, ToolDef> {
       },
     },
 
+    check_entry: {
+      description:
+        "Entry economics gate: given a pool's 24h volume, fees-per-day (USD), TVL, and the intended position size (USD), returns whether the position clears the dead-pool volume floor AND the size-diluted daily fee-yield hurdle. Advisory — call before deploy. Read-only.",
+      inputSchema: {
+        vol24hUsd: z.number(),
+        feePerDayUsd: z.number(),
+        poolTvlUsd: z.number(),
+        positionUsd: z.number(),
+      },
+      handler: async (t, a) => {
+        const cfg = getConfig(t.db);
+        return entryGate(
+          {
+            vol24hUsd: a.vol24hUsd as number,
+            feePerDayUsd: a.feePerDayUsd as number,
+            poolTvlUsd: a.poolTvlUsd as number,
+            positionUsd: a.positionUsd as number,
+          },
+          {
+            minEntryVol24hUsd: cfg.minEntryVol24hUsd,
+            minEntryDailyYieldPct: cfg.minEntryDailyYieldPct,
+          },
+        );
+      },
+    },
+
     // ── Config / state ──
     update_config: {
       description: "Update one runtime config key (e.g. slPct, sizingMode, oorWaitMinutes).",
@@ -176,7 +203,7 @@ export function buildTools(): Record<string, ToolDef> {
       description: "Update one pool-screening filter key (e.g. minMcap, maxTvl, minHolders, blockedLaunchpads, timeframe). Affects what screen_pools returns.",
       inputSchema: {
         key: z.string(),
-        value: z.union([z.number(), z.string(), z.null(), z.array(z.string())]),
+        value: z.union([z.number(), z.string(), z.boolean(), z.null(), z.array(z.string())]),
       },
       handler: async (t, a) => {
         const key = a.key as string;

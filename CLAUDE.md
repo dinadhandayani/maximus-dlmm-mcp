@@ -57,14 +57,14 @@ src/db/              better-sqlite3 (NOT JSON files). schema.ts + 8 tables; repo
 src/screening/       discoverPools (Meteora API) → rejectReason (pure hard filters) → scoreCandidate → screenPools (the screen_pools tool). token.ts = Jupiter research. feeMetrics = LOW_YIELD signal.
 src/guardian/        rules.ts (pure evaluateRules + deriveCooldown), state.ts (derivePositionState: pnl%, peak, OOR streak, minutesOpen), deps.ts (injectable chain ops), executor.ts (executeDecision under mutex), cycle.ts (runGuardianCycle: per-pool price resolver), flip.ts (bid-ask flip lifecycle), scheduler.ts (non-overlapping interval), mutex.ts.
 src/strategy/        catalog.ts (6 named strategies, executableNow flags), sizing.ts (suggestSizing advisory + sizingGuard HARD cap).
-src/mcp/             tools.ts (buildTools — 21 tools), server.ts (registerTools + StreamableHTTP, 401 gate, localhost-bound), auth.ts (checkBearer, fail-closed).
+src/mcp/             tools.ts (buildTools — 24 tools), server.ts (registerTools + StreamableHTTP, 401 gate, localhost-bound), auth.ts (checkBearer, fail-closed).
 ```
 
 PnL is computed self-contained: on-chain `currentValueSol` + our recorded `deploy_amount_sol` cost basis. NOT from an external Meteora deposit API. Derivation lives in the guardian (`state.ts`), not in `chain/`.
 
-## MCP tools (23)
+## MCP tools (24)
 
-Read/research: `screen_pools`, `list_positions`, `get_wallet_balance`, `get_active_bin`, `get_token_info`, `get_token_narrative`, `get_recent_decisions`, `get_config`, `get_screening_config`, `get_strategies`, `get_sizing`.
+Read/research: `screen_pools`, `list_positions`, `get_wallet_balance`, `get_active_bin`, `get_token_info`, `get_token_narrative`, `get_recent_decisions`, `get_config`, `get_screening_config`, `get_strategies`, `get_sizing`, `check_entry`.
 Config/lists: `update_config`, `update_screening_config`, `blacklist_add/remove`, `blocklist_add/remove`.
 
 Two config stores: `update_config` edits `RuntimeConfig` (guardian/sizing knobs); `update_screening_config` edits `ScreeningConfig` (pool filter thresholds). Both persist in the `config` table — screening keys carry a `screening.` prefix so they never collide. `screen_pools` reads `getScreeningConfig` each call, so filter edits take effect immediately. Both update tools are per-key type-validated (anti-poison).
@@ -89,4 +89,4 @@ Build was a documented sequence: brainstorm → spec (`docs/superpowers/specs/`)
 
 ## State / not-yet-done
 
-Core build + all strategy work complete (~191 tests, typecheck + build clean). Pending and requiring live/user action: real-RPC `DRY_RUN=true` end-to-end smoke test (unit tests mock the SDK); wire the external LLM harness to the MCP endpoint; flip-timing + hysteresis validation against real pools; v2 learning layer (perf data already recorded in `pool_memory`).
+Core build + all strategy work complete (~218 tests across 47 files, typecheck + build clean). Pending and requiring live/user action: real-RPC `DRY_RUN=true` end-to-end smoke test (unit tests mock the SDK); wire the external LLM harness to the MCP endpoint; flip-timing + hysteresis validation against real pools; v2 learning layer (perf data already recorded in `pool_memory`).

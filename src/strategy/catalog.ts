@@ -43,7 +43,7 @@ export const STRATEGIES: StrategyDef[] = [
     range: { binsBelow: 25, binsAbove: 0 },
     entrySignals: [
       { signal: "priceChangePct", op: ">=", value: 0, note: "token pumping" },
-      { signal: "volume", op: ">=", value: 100000, note: "vol >= $100k / 5m" },
+      { signal: "entryGate", note: "passes check_entry: 24h-vol floor + size-diluted daily fee-yield hurdle (config: minEntryVol24hUsd, minEntryDailyYieldPct)" },
       { signal: "narrative", note: "good narrative" },
     ],
     managed: false,
@@ -59,7 +59,7 @@ export const STRATEGIES: StrategyDef[] = [
     range: { binsBelow: 30, binsAbove: 0 },
     entrySignals: [
       { signal: "priceChangePct", op: "<=", value: -30, note: "dump >= 30% / 5m" },
-      { signal: "volume", op: ">=", value: 100000, note: "vol >= $100k / 5m" },
+      { signal: "entryGate", note: "passes check_entry: 24h-vol floor + size-diluted daily fee-yield hurdle (config: minEntryVol24hUsd, minEntryDailyYieldPct)" },
       { signal: "retrace", note: "healthy dump (top holder selling); must retrace" },
     ],
     managed: false,
