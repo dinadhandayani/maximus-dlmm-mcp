@@ -71,3 +71,15 @@ test("validateScreeningValue requires array of strings for array key", () => {
   expect(validateScreeningValue("blockedLaunchpads", [1]).ok).toBe(false);
   expect(validateScreeningValue("blockedLaunchpads", "a").ok).toBe(false);
 });
+
+test("validateScreeningValue requires boolean for boolean key (anti-poison)", () => {
+  expect(validateScreeningValue("solQuoteOnly", true).ok).toBe(true);
+  expect(validateScreeningValue("solQuoteOnly", false).ok).toBe(true);
+  expect(validateScreeningValue("solQuoteOnly", "true").ok).toBe(false);
+  expect(validateScreeningValue("solQuoteOnly", 1).ok).toBe(false);
+});
+
+test("setScreeningConfig round-trips the boolean key", () => {
+  setScreeningConfig(db, "solQuoteOnly", false);
+  expect(getScreeningConfig(db).solQuoteOnly).toBe(false);
+});

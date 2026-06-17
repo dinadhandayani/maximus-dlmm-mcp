@@ -4,7 +4,8 @@ import type { ScreenPool } from "../../src/screening/types.js";
 
 const base: ScreenPool = {
   poolAddress: "P", name: "X-SOL", tvl: 50000, volume: 20000, feeActiveTvlRatio: 0.1,
-  volatility: 0.2, binStep: 100, baseMint: "M", baseSymbol: "X", baseOrganic: 80,
+  volatility: 0.2, binStep: 100, baseMint: "M", baseSymbol: "X",
+  quoteMint: "So11111111111111111111111111111111111111112", quoteSymbol: "SOL", baseOrganic: 80,
   quoteOrganic: 90, mcap: 500000, holders: 1000, launchpad: null, dev: null,
   createdAt: null, hasCriticalWarnings: false, hasHighSupplyConcentration: false,
   hasHighSingleOwnership: false, quoteHasCriticalWarnings: false, poolType: "dlmm",

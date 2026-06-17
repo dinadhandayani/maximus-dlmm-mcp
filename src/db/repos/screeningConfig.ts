@@ -18,6 +18,9 @@ const STRING_KEYS = new Set<keyof ScreeningConfig>(["timeframe", "category"]);
 /** Keys that hold a string array. */
 const ARRAY_KEYS = new Set<keyof ScreeningConfig>(["blockedLaunchpads"]);
 
+/** Keys that hold a boolean. */
+const BOOLEAN_KEYS = new Set<keyof ScreeningConfig>(["solQuoteOnly"]);
+
 export type ScreeningConfigValue = ScreeningConfig[keyof ScreeningConfig];
 
 export type ValidationResult =
@@ -41,6 +44,12 @@ export function validateScreeningValue(key: string, value: unknown): ValidationR
   if (STRING_KEYS.has(k)) {
     if (typeof value !== "string" || value.length === 0) {
       return { ok: false, error: `${key} must be a non-empty string` };
+    }
+    return { ok: true, value: value as ScreeningConfigValue };
+  }
+  if (BOOLEAN_KEYS.has(k)) {
+    if (typeof value !== "boolean") {
+      return { ok: false, error: `${key} must be a boolean` };
     }
     return { ok: true, value: value as ScreeningConfigValue };
   }

@@ -9,6 +9,8 @@ export interface ScreenPool {
   binStep: number;
   baseMint: string;
   baseSymbol: string;
+  quoteMint: string;
+  quoteSymbol: string;
   baseOrganic: number;
   quoteOrganic: number;
   mcap: number;
@@ -47,6 +49,7 @@ export interface ScreeningConfig {
   timeframe: string;
   category: string;
   pageSize: number;
+  solQuoteOnly: boolean; // keep only SOL-quoted pools (token_y = wSOL)
 }
 
 export const DEFAULT_SCREENING_CONFIG: ScreeningConfig = {
@@ -67,6 +70,7 @@ export const DEFAULT_SCREENING_CONFIG: ScreeningConfig = {
   timeframe: "5m",
   category: "trending",
   pageSize: 50,
+  solQuoteOnly: true,
 };
 
 /** Exclusion sets/predicates the orchestrator builds from the DB + open positions. */

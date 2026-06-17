@@ -3,6 +3,10 @@ import type { ScreenPool, ScreeningConfig } from "./types.js";
 
 export const POOL_DISCOVERY_BASE = "https://pool-discovery-api.datapi.meteora.ag";
 
+/** wSOL mint. The discovery API has no server-side quote filter (verified), so
+ *  SOL-quote screening is applied client-side after normalize. */
+const SOL_MINT = "So11111111111111111111111111111111111111112";
+
 function num(v: unknown): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : NaN;
@@ -53,6 +57,8 @@ function normalize(r: RawPool): ScreenPool {
     binStep: num(r.dlmm_params?.bin_step),
     baseMint: x.address ?? "",
     baseSymbol: x.symbol ?? "",
+    quoteMint: y.address ?? "",
+    quoteSymbol: y.symbol ?? "",
     baseOrganic: num(x.organic_score),
     quoteOrganic: num(y.organic_score),
     mcap: num(x.market_cap),
@@ -81,7 +87,10 @@ export async function discoverPools(ctx: ChainContext, cfg: ScreeningConfig): Pr
     const res = await ctx.fetchImpl(`${POOL_DISCOVERY_BASE}/pools?${params.toString()}`);
     if (!res.ok) return [];
     const body = (await res.json()) as { data?: RawPool[] };
-    return (body.data ?? []).map(normalize).filter((p) => p.poolAddress !== "");
+    return (body.data ?? [])
+      .map(normalize)
+      .filter((p) => p.poolAddress !== "")
+      .filter((p) => !cfg.solQuoteOnly || p.quoteMint === SOL_MINT);
   } catch {
     return [];
   }

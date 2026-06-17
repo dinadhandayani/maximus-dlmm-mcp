@@ -16,7 +16,7 @@ function raw(over: Record<string, unknown> = {}) {
     pool_address: "PoolA", name: "X-SOL", tvl: 50000, volume: 20000, fee_active_tvl_ratio: 0.1,
     volatility: 0.2, dlmm_params: { bin_step: 100 }, base_token_holders: 1000, pool_type: "dlmm",
     token_x: { address: "MintX", symbol: "X", market_cap: 500000, organic_score: 80, dev: "DevA" },
-    token_y: { organic_score: 90 },
+    token_y: { address: "So11111111111111111111111111111111111111112", symbol: "SOL", organic_score: 90 },
     ...over,
   };
 }

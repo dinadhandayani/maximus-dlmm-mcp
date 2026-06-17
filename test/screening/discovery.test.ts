@@ -7,6 +7,8 @@ function jsonResponse(body: unknown, ok = true): Response {
   return { ok, status: ok ? 200 : 500, json: async () => body } as unknown as Response;
 }
 
+const SOL = "So11111111111111111111111111111111111111112";
+
 const rawPool = {
   pool_address: "PoolA",
   name: "X-SOL",
@@ -22,7 +24,7 @@ const rawPool = {
   base_token_has_high_single_ownership: false,
   quote_token_has_critical_warnings: false,
   token_x: { address: "MintX", symbol: "X", market_cap: 500000, organic_score: 80, launchpad: "pump.fun", dev: "DevA", created_at: 1_000_000 },
-  token_y: { organic_score: 90 },
+  token_y: { address: SOL, symbol: "SOL", organic_score: 90 },
 };
 
 test("normalizes raw discovery JSON to ScreenPool", async () => {
@@ -38,6 +40,24 @@ test("normalizes raw discovery JSON to ScreenPool", async () => {
   expect(p.binStep).toBe(100);
   expect(p.holders).toBe(1000);
   expect(p.dev).toBe("DevA");
+  expect(p.quoteMint).toBe(SOL);
+  expect(p.quoteSymbol).toBe("SOL");
+});
+
+test("solQuoteOnly (default) drops non-SOL-quoted pools", async () => {
+  const usdcPool = { ...rawPool, pool_address: "PoolUSDC", token_y: { address: "EPjF...USDC", symbol: "USDC" } };
+  const fetchImpl = vi.fn(async () => jsonResponse({ data: [rawPool, usdcPool] })) as unknown as typeof fetch;
+  const ctx = makeTestContext({ fetchImpl });
+  const pools = await discoverPools(ctx, DEFAULT_SCREENING_CONFIG);
+  expect(pools.map((p) => p.poolAddress)).toEqual(["PoolA"]);
+});
+
+test("solQuoteOnly=false keeps non-SOL-quoted pools", async () => {
+  const usdcPool = { ...rawPool, pool_address: "PoolUSDC", token_y: { address: "EPjF...USDC", symbol: "USDC" } };
+  const fetchImpl = vi.fn(async () => jsonResponse({ data: [rawPool, usdcPool] })) as unknown as typeof fetch;
+  const ctx = makeTestContext({ fetchImpl });
+  const pools = await discoverPools(ctx, { ...DEFAULT_SCREENING_CONFIG, solQuoteOnly: false });
+  expect(pools.map((p) => p.poolAddress).sort()).toEqual(["PoolA", "PoolUSDC"]);
 });
 
 test("calls the discovery endpoint with timeframe + category", async () => {
@@ -62,7 +82,7 @@ test("normalizes priceChangePct and priceTrend", async () => {
     volatility: 0.2, dlmm_params: { bin_step: 100 }, base_token_holders: 1000, pool_type: "dlmm",
     pool_price_change_pct: -42.5, price_trend: "down",
     token_x: { address: "MintX", symbol: "X", market_cap: 500000, organic_score: 80 },
-    token_y: { organic_score: 90 },
+    token_y: { address: SOL, symbol: "SOL", organic_score: 90 },
   };
   const fetchImpl = vi.fn(async () => jsonResponse({ data: [raw] })) as unknown as typeof fetch;
   const ctx = makeTestContext({ fetchImpl });
@@ -75,7 +95,7 @@ test("priceChangePct defaults to 0 and priceTrend to null when absent", async ()
   const raw = { pool_address: "PoolB", dlmm_params: { bin_step: 100 }, token_x: { address: "M" }, token_y: {} };
   const fetchImpl = vi.fn(async () => jsonResponse({ data: [raw] })) as unknown as typeof fetch;
   const ctx = makeTestContext({ fetchImpl });
-  const pools = await discoverPools(ctx, DEFAULT_SCREENING_CONFIG);
+  const pools = await discoverPools(ctx, { ...DEFAULT_SCREENING_CONFIG, solQuoteOnly: false });
   expect(pools[0].priceChangePct).toBe(0);
   expect(pools[0].priceTrend).toBeNull();
 });

@@ -6,7 +6,8 @@ const cfg = DEFAULT_SCREENING_CONFIG;
 
 const ok: ScreenPool = {
   poolAddress: "PoolA", name: "X-SOL", tvl: 50000, volume: 20000, feeActiveTvlRatio: 0.1,
-  volatility: 0.2, binStep: 100, baseMint: "MintX", baseSymbol: "X", baseOrganic: 80,
+  volatility: 0.2, binStep: 100, baseMint: "MintX", baseSymbol: "X",
+  quoteMint: "So11111111111111111111111111111111111111112", quoteSymbol: "SOL", baseOrganic: 80,
   quoteOrganic: 90, mcap: 500000, holders: 1000, launchpad: "pump.fun", dev: "DevA",
   createdAt: 1_000_000, hasCriticalWarnings: false, hasHighSupplyConcentration: false,
   hasHighSingleOwnership: false, quoteHasCriticalWarnings: false, poolType: "dlmm",
