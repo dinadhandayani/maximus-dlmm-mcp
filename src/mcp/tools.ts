@@ -220,21 +220,46 @@ export function buildTools(): Record<string, ToolDef> {
     },
     check_watch: {
       description:
-        "Evaluate a watchlisted pool's re-entry trigger against its CURRENT 24h volume (USD, fetched live by the harness). Returns whether the volume trigger has fired (deterministic: vol ≥ stored threshold). Fail-safe: bad/missing volume → not triggered. Updates last-checked timestamp.",
-      inputSchema: { pool: z.string(), vol24hUsd: z.number() },
+        "Evaluate a watchlisted pool for re-entry. Always checks the volume trigger (vol ≥ stored threshold). If feePerDayUsd, poolTvlUsd and positionUsd are ALSO supplied, folds in the full check_entry economics gate (dead-pool floor + size-diluted yield hurdle) and returns deployReady = triggered AND entry.ok — one call replaces check_watch+check_entry. Volume-only (omit economics) stays a cheap pre-filter. Fail-safe: bad/missing data → not triggered / not deploy-ready. Updates last-checked timestamp.",
+      inputSchema: {
+        pool: z.string(),
+        vol24hUsd: z.number(),
+        feePerDayUsd: z.number().optional(),
+        poolTvlUsd: z.number().optional(),
+        positionUsd: z.number().optional(),
+      },
       handler: async (t, a) => {
         const pool = a.pool as string;
         const item = getWatch(t.db, pool);
         if (!item) return { success: false, error: `not on watchlist: ${pool}` };
-        const r = evalWatchTrigger(a.vol24hUsd as number, item.trigger_vol24h_usd);
+        const cfg = getConfig(t.db);
+        const vol24hUsd = a.vol24hUsd as number;
+        const trigger = evalWatchTrigger(vol24hUsd, item.trigger_vol24h_usd);
         touchWatch(t.db, pool, Date.now());
+
+        const hasEconomics =
+          a.feePerDayUsd !== undefined && a.poolTvlUsd !== undefined && a.positionUsd !== undefined;
+        const entry = hasEconomics
+          ? entryGate(
+              {
+                vol24hUsd,
+                feePerDayUsd: a.feePerDayUsd as number,
+                poolTvlUsd: a.poolTvlUsd as number,
+                positionUsd: a.positionUsd as number,
+              },
+              { minEntryVol24hUsd: cfg.minEntryVol24hUsd, minEntryDailyYieldPct: cfg.minEntryDailyYieldPct },
+            )
+          : null;
+
         return {
           pool,
           token: item.token,
-          triggered: r.triggered,
-          reason: r.reason,
+          triggered: trigger.triggered,
+          reason: trigger.reason,
           triggerVol24hUsd: item.trigger_vol24h_usd,
           reasonBlocked: item.reason,
+          entry, // null when economics not supplied (volume-only pre-filter)
+          deployReady: trigger.triggered && entry !== null && entry.ok,
         };
       },
     },

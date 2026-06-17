@@ -29,6 +29,43 @@ test("registry exposes the expected tool names", () => {
   }
 });
 
+test("watch_add then check_watch: volume-only pre-filter, then folded entry gate", async () => {
+  const ctx = makeTestContext();
+  // default trigger = minEntryVol24hUsd (50k)
+  await tools.watch_add.handler(tc(ctx), { pool: "poolA", token: "Meepcat-SOL", reason: "dumping, thin" });
+  const list = await tools.list_watch.handler(tc(ctx), {}) as Array<{ pool: string; trigger_vol24h_usd: number }>;
+  expect(list).toHaveLength(1);
+  expect(list[0].trigger_vol24h_usd).toBe(getConfig(db).minEntryVol24hUsd);
+
+  // below trigger -> not triggered, no economics -> not deploy-ready
+  const cold = await tools.check_watch.handler(tc(ctx), { pool: "poolA", vol24hUsd: 2_000 }) as { triggered: boolean; deployReady: boolean; entry: unknown };
+  expect(cold.triggered).toBe(false);
+  expect(cold.entry).toBeNull();
+  expect(cold.deployReady).toBe(false);
+
+  // volume recovered but economics omitted -> triggered, still not deploy-ready
+  const warm = await tools.check_watch.handler(tc(ctx), { pool: "poolA", vol24hUsd: 80_000 }) as { triggered: boolean; deployReady: boolean };
+  expect(warm.triggered).toBe(true);
+  expect(warm.deployReady).toBe(false);
+
+  // full economics, healthy yield -> deployReady
+  const hot = await tools.check_watch.handler(tc(ctx), { pool: "poolA", vol24hUsd: 80_000, feePerDayUsd: 600, poolTvlUsd: 30_000, positionUsd: 200 }) as { triggered: boolean; deployReady: boolean; entry: { ok: boolean } };
+  expect(hot.triggered).toBe(true);
+  expect(hot.entry.ok).toBe(true);
+  expect(hot.deployReady).toBe(true);
+
+  // triggered but yield too low -> not deploy-ready
+  const thin = await tools.check_watch.handler(tc(ctx), { pool: "poolA", vol24hUsd: 80_000, feePerDayUsd: 1, poolTvlUsd: 30_000, positionUsd: 200 }) as { deployReady: boolean; entry: { ok: boolean } };
+  expect(thin.entry.ok).toBe(false);
+  expect(thin.deployReady).toBe(false);
+});
+
+test("check_watch on an unknown pool fails", async () => {
+  const ctx = makeTestContext();
+  const r = await tools.check_watch.handler(tc(ctx), { pool: "ghost", vol24hUsd: 1 }) as { success: boolean };
+  expect(r.success).toBe(false);
+});
+
 test("update_config sets a known key and rejects unknown", async () => {
   const ctx = makeTestContext();
   await tools.update_config.handler(tc(ctx), { key: "slPct", value: -30 });
