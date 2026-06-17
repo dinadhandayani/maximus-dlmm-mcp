@@ -373,10 +373,9 @@ export function buildTools(): Record<string, ToolDef> {
 
     // ── Write / lifecycle (mutex + audit) ──
     deploy_position: {
-      description: "Open a DLMM position around the active bin and add SOL liquidity. Pass strategyId (a catalog name, e.g. tight_range_spot / spot_on_dump / retrace_bid_ask / spot_wide) to derive the strategy enum + range automatically — no manual mapping. Managed (bid_ask_flip → deploy_flip) and token-side (token_side → deploy_token_side) strategies are rejected with a pointer. Omit strategyId to set strategy/bins manually.",
+      description: "Open a DLMM position around the active bin and add SOL liquidity.",
       inputSchema: {
-        poolAddress: z.string(), baseMint: z.string(),
-        strategyId: z.string().optional(), strategy: STRATEGY.default("spot"),
+        poolAddress: z.string(), baseMint: z.string(), strategy: STRATEGY.default("spot"),
         amountSol: z.number().positive(), mcap: z.number(), binsBelow: z.number().int().nonnegative().default(10),
         binsAbove: z.number().int().nonnegative().default(10), reason: z.string().optional(),
         rangePctLower: z.number().optional(),
@@ -385,34 +384,6 @@ export function buildTools(): Record<string, ToolDef> {
       handler: (t, a) =>
         t.mutex.runExclusive(async () => {
           const now = Date.now();
-          // A catalog strategyId (e.g. tight_range_spot) supplies the raw SDK
-          // strategy enum + range, so the harness need not map names by hand.
-          // The position row stores the catalog id (provenance); deploy_params
-          // keeps the enum the guardian needs for OOR redeploy. Resolved before
-          // the size guard so a wrong-tool strategy fails fast and clearly.
-          let strategy = a.strategy as "spot" | "curve" | "bid_ask";
-          let strategyLabel: string = strategy;
-          let binsBelow = a.binsBelow as number;
-          let binsAbove = a.binsAbove as number;
-          let rangeLo = a.rangePctLower as number | undefined;
-          let rangeHi = a.rangePctUpper as number | undefined;
-          const strategyId = a.strategyId as string | undefined;
-          if (strategyId !== undefined) {
-            const def = STRATEGIES.find((s) => s.id === strategyId);
-            if (!def) {
-              return { success: false, error: `unknown strategyId: ${strategyId}. valid: ${STRATEGIES.map((s) => s.id).join(", ")}` };
-            }
-            if (def.managed) return { success: false, error: `${strategyId} is a managed flip — use deploy_flip` };
-            if (def.side === "token") return { success: false, error: `${strategyId} is token-side — use deploy_token_side` };
-            strategy = def.strategyType;
-            strategyLabel = def.id;
-            binsBelow = def.range.binsBelow;
-            binsAbove = def.range.binsAbove;
-            if (rangeLo === undefined && rangeHi === undefined && def.range.rangePct) {
-              rangeLo = def.range.rangePct.lowerPct;
-              rangeHi = def.range.rangePct.upperPct;
-            }
-          }
           let walletSol = 0;
           try {
             walletSol = (await getWalletBalances(t.ctx)).solBalance;
@@ -428,12 +399,16 @@ export function buildTools(): Record<string, ToolDef> {
             });
             return { success: false, error: guard.reason };
           }
-          if (rangeLo !== undefined && rangeHi !== undefined) {
-            if (!Number.isFinite(rangeLo) || !Number.isFinite(rangeHi) || rangeLo >= rangeHi) {
+          let binsBelow = a.binsBelow as number;
+          let binsAbove = a.binsAbove as number;
+          if (a.rangePctLower !== undefined && a.rangePctUpper !== undefined) {
+            const lo = a.rangePctLower as number;
+            const hi = a.rangePctUpper as number;
+            if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi) {
               return { success: false, error: "invalid rangePct (need finite lowerPct < upperPct)" };
             }
             try {
-              const r = await computeBinRange(t.ctx, a.poolAddress as string, rangeLo, rangeHi);
+              const r = await computeBinRange(t.ctx, a.poolAddress as string, lo, hi);
               binsBelow = r.binsBelow;
               binsAbove = r.binsAbove;
             } catch (e) {
@@ -441,7 +416,7 @@ export function buildTools(): Record<string, ToolDef> {
             }
           }
           const res = await deployPosition(t.ctx, {
-            poolAddress: a.poolAddress as string, strategy,
+            poolAddress: a.poolAddress as string, strategy: a.strategy as "spot" | "curve" | "bid_ask",
             amountSol: a.amountSol as number, binsBelow, binsAbove,
           });
           const posId = res.position ?? (t.ctx.paper ? paperId(a.poolAddress as string, now) : undefined);
@@ -449,9 +424,9 @@ export function buildTools(): Record<string, ToolDef> {
             const deployPriceSol = t.ctx.paper ? await paperDeployPrice(t.ctx, a.poolAddress as string) : undefined;
             insertPosition(t.db, {
               id: posId, pool: a.poolAddress as string, base_mint: a.baseMint as string, quote_mint: SOL_MINT,
-              strategy: strategyLabel, bin_lower: res.lowerBinId ?? 0, bin_upper: res.upperBinId ?? 0,
+              strategy: a.strategy as string, bin_lower: res.lowerBinId ?? 0, bin_upper: res.upperBinId ?? 0,
               deploy_amount_sol: a.amountSol as number,
-              deploy_params: { strategy, binsBelow, binsAbove, amountSol: a.amountSol, deployPriceSol },
+              deploy_params: { strategy: a.strategy, binsBelow, binsAbove, amountSol: a.amountSol, deployPriceSol },
               deployed_at: now,
             });
             recordDeploy(t.db, a.poolAddress as string, now);

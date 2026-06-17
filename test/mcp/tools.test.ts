@@ -185,55 +185,6 @@ test("deploy_position runs deploy, inserts position, logs harness decision", asy
   expect(recentDecisions(db, 5)[0].actor).toBe("harness");
 });
 
-test("deploy_position rejects misrouted catalog strategyIds before the size guard", async () => {
-  const ctx = makeTestContext();
-  const unknown = await tools.deploy_position.handler(tc(ctx), { poolAddress: "P", baseMint: "M", strategyId: "nope", amountSol: 1, mcap: 5_000_000 }) as { success: boolean; error: string };
-  expect(unknown.success).toBe(false);
-  expect(unknown.error).toContain("unknown strategyId");
-
-  const flip = await tools.deploy_position.handler(tc(ctx), { poolAddress: "P", baseMint: "M", strategyId: "bid_ask_flip", amountSol: 1, mcap: 5_000_000 }) as { success: boolean; error: string };
-  expect(flip.error).toContain("deploy_flip");
-
-  const token = await tools.deploy_position.handler(tc(ctx), { poolAddress: "P", baseMint: "M", strategyId: "token_side", amountSol: 1, mcap: 5_000_000 }) as { success: boolean; error: string };
-  expect(token.error).toContain("deploy_token_side");
-});
-
-test("deploy_position resolves a catalog strategyId to enum + range and stores the id", async () => {
-  const sdk = {
-    DLMM: { create: async () => ({
-      lbPair: { binStep: 25, tokenXMint: { toString: () => "MintX" }, tokenYMint: { toString: () => "So111" } },
-      getActiveBin: async () => ({ binId: 100, price: "1" }),
-      fromPricePerLamport: (n: number) => n,
-      initializePositionAndAddLiquidityByStrategy: vi.fn(async () => ({})),
-    }), getAllLbPairPositionsByUser: async () => new Map() },
-    StrategyType: { Spot: 0, Curve: 1, BidAsk: 2 },
-    getBinIdFromPrice: () => 0,
-    getPriceOfBinByBinId: () => ({ toString: () => "0" }),
-    getBinArrayKeysCoverage: () => [{}],
-    getBinArrayIndexesCoverage: () => [],
-    BIN_ARRAY_FEE: 0.071,
-  } as any;
-  const ctx2 = makeTestContext({
-    dryRun: false,
-    sdk,
-    connection: {
-      getMultipleAccountsInfo: vi.fn(async () => [{ data: [] }]),
-      getBalance: async () => 100_000_000_000,
-      getParsedTokenAccountsByOwner: async () => ({ value: [] }),
-    } as any,
-    sendTx: vi.fn(async () => "SIG"),
-  });
-  // tight_range_spot → strategyType "spot", range binsBelow:25/binsAbove:0; no manual strategy/bins
-  const res = await tools.deploy_position.handler(tc(ctx2), { poolAddress: "9zVTizXqYsvW5krytQgeMhDyGNb7KnMW9kDF7ooS2ndC", baseMint: "MintX", strategyId: "tight_range_spot", amountSol: 1, mcap: 5_000_000 }) as { success: boolean; position?: string };
-  expect(res.success).toBe(true);
-  const row = getPosition(db, res.position!);
-  expect(row?.strategy).toBe("tight_range_spot"); // catalog id stored in the column
-  const params = JSON.parse((row as unknown as { deploy_params: string }).deploy_params);
-  expect(params.strategy).toBe("spot"); // enum kept for guardian redeploy
-  expect(params.binsBelow).toBe(25);
-  expect(params.binsAbove).toBe(0);
-});
-
 test("close_position infers pool/baseMint from the DB row", async () => {
   const ctx = makeTestContext({ dryRun: true });
   const { insertPosition } = await import("../../src/db/repos/positions.js");

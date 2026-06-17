@@ -69,7 +69,7 @@ Watchlist (pre-entry candidates): `watch_add`, `watch_remove`, `list_watch`, `ch
 Config/lists: `update_config`, `update_screening_config`, `blacklist_add/remove`, `blocklist_add/remove`.
 
 Two config stores: `update_config` edits `RuntimeConfig` (guardian/sizing knobs); `update_screening_config` edits `ScreeningConfig` (pool filter thresholds). Both persist in the `config` table — screening keys carry a `screening.` prefix so they never collide. `screen_pools` reads `getScreeningConfig` each call, so filter edits take effect immediately. Both update tools are per-key type-validated (anti-poison).
-Write/execute (under mutex, log an `actor:"harness"` decision): `deploy_position`, `deploy_token_side`, `deploy_flip`, `close_position`, `claim_fees`, `swap_token`. `deploy_position` accepts a catalog `strategyId` (e.g. `tight_range_spot`) and derives the raw SDK `strategy` enum + range from the catalog — no manual name→enum mapping; the position row stores the catalog id while `deploy_params.strategy` keeps the enum for OOR redeploy. Managed (`bid_ask_flip`) and token-side (`token_side`) ids are rejected with a pointer to `deploy_flip` / `deploy_token_side`.
+Write/execute (under mutex, log an `actor:"harness"` decision): `deploy_position`, `deploy_token_side`, `deploy_flip`, `close_position`, `claim_fees`, `swap_token`.
 
 The 6 strategies: `tight_range_spot`, `spot_on_dump`, `retrace_bid_ask`, `spot_wide` (evil-panda), `token_side`, `bid_ask_flip` — all executable.
 
