@@ -73,6 +73,17 @@ CREATE TABLE IF NOT EXISTS dev_blocklist (
   reason TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS watchlist (
+  pool TEXT PRIMARY KEY,
+  token TEXT NOT NULL DEFAULT '',
+  base_mint TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  trigger_vol24h_usd REAL NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  added_at INTEGER NOT NULL,
+  last_checked_at INTEGER
+);
 `;
 
 export function applySchema(db: Database): void {

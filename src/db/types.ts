@@ -53,3 +53,14 @@ export interface CooldownRow {
   expires_at: number;
   reason: string;
 }
+
+export interface WatchlistRow {
+  pool: string;
+  token: string;
+  base_mint: string;
+  reason: string;
+  trigger_vol24h_usd: number;
+  note: string;
+  added_at: number;
+  last_checked_at: number | null;
+}

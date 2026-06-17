@@ -21,6 +21,8 @@ import { getConfig, setConfig, DEFAULT_CONFIG, type RuntimeConfig } from "../db/
 import { getScreeningConfig, setScreeningConfig, validateScreeningValue } from "../db/repos/screeningConfig.js";
 import type { ScreeningConfig } from "../screening/types.js";
 import { blacklistAdd, blacklistRemove, blocklistAdd, blocklistRemove } from "../db/repos/lists.js";
+import { watchAdd, watchRemove, listWatch, getWatch, touchWatch } from "../db/repos/watchlist.js";
+import { evalWatchTrigger } from "../strategy/watchTrigger.js";
 import { STRATEGIES } from "../strategy/catalog.js";
 import { suggestSizing, sizingGuard } from "../strategy/sizing.js";
 import { entryGate } from "../strategy/entry.js";
@@ -170,6 +172,70 @@ export function buildTools(): Record<string, ToolDef> {
             minEntryDailyYieldPct: cfg.minEntryDailyYieldPct,
           },
         );
+      },
+    },
+
+    // ── Watchlist (pre-entry candidates) ──
+    watch_add: {
+      description:
+        "Add a pool to the watchlist: a candidate that passed token-safety but failed entry timing (e.g. too thin to deploy now). Stores why it was blocked plus a 24h-volume re-entry trigger. Trigger defaults to the current minEntryVol24hUsd floor when omitted. Upsert (re-adding updates fields, keeps original added_at).",
+      inputSchema: {
+        pool: z.string(),
+        token: z.string().optional(),
+        baseMint: z.string().optional(),
+        reason: z.string().optional(),
+        triggerVol24hUsd: z.number().positive().optional(),
+        note: z.string().optional(),
+      },
+      handler: async (t, a) => {
+        const cfg = getConfig(t.db);
+        watchAdd(
+          t.db,
+          {
+            pool: a.pool as string,
+            token: a.token as string | undefined,
+            baseMint: a.baseMint as string | undefined,
+            reason: a.reason as string | undefined,
+            triggerVol24hUsd: (a.triggerVol24hUsd as number | undefined) ?? cfg.minEntryVol24hUsd,
+            note: a.note as string | undefined,
+          },
+          Date.now(),
+        );
+        return { success: true };
+      },
+    },
+    watch_remove: {
+      description: "Remove a pool from the watchlist.",
+      inputSchema: { pool: z.string() },
+      handler: async (t, a) => {
+        watchRemove(t.db, a.pool as string);
+        return { success: true };
+      },
+    },
+    list_watch: {
+      description:
+        "List watchlisted candidate pools with their entry triggers, why each was blocked, and last-checked time.",
+      inputSchema: {},
+      handler: async (t) => listWatch(t.db),
+    },
+    check_watch: {
+      description:
+        "Evaluate a watchlisted pool's re-entry trigger against its CURRENT 24h volume (USD, fetched live by the harness). Returns whether the volume trigger has fired (deterministic: vol ≥ stored threshold). Fail-safe: bad/missing volume → not triggered. Updates last-checked timestamp.",
+      inputSchema: { pool: z.string(), vol24hUsd: z.number() },
+      handler: async (t, a) => {
+        const pool = a.pool as string;
+        const item = getWatch(t.db, pool);
+        if (!item) return { success: false, error: `not on watchlist: ${pool}` };
+        const r = evalWatchTrigger(a.vol24hUsd as number, item.trigger_vol24h_usd);
+        touchWatch(t.db, pool, Date.now());
+        return {
+          pool,
+          token: item.token,
+          triggered: r.triggered,
+          reason: r.reason,
+          triggerVol24hUsd: item.trigger_vol24h_usd,
+          reasonBlocked: item.reason,
+        };
       },
     },
 

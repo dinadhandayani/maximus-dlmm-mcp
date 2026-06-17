@@ -52,19 +52,20 @@ src/chain/           Anti-corruption boundary over the DLMM SDK.
   deploy, close, claim, swap       lifecycle (deploy std ≤69 bins / wide >69 chunked; close removeLiquidity→close + base→SOL swap; Jupiter swap)
   range.ts             computeBinRange — price % → bin ids via SDK
   lifecycleHelpers.ts
-src/db/              better-sqlite3 (NOT JSON files). schema.ts + 8 tables; repos/ per table.
-  Tables: positions, snapshots, decisions, pool_memory, cooldowns, config, token_blacklist, dev_blocklist
+src/db/              better-sqlite3 (NOT JSON files). schema.ts + 9 tables; repos/ per table.
+  Tables: positions, snapshots, decisions, pool_memory, cooldowns, config, token_blacklist, dev_blocklist, watchlist
 src/screening/       discoverPools (Meteora API) → rejectReason (pure hard filters) → scoreCandidate → screenPools (the screen_pools tool). token.ts = Jupiter research. feeMetrics = LOW_YIELD signal.
 src/guardian/        rules.ts (pure evaluateRules + deriveCooldown), state.ts (derivePositionState: pnl%, peak, OOR streak, minutesOpen), deps.ts (injectable chain ops), executor.ts (executeDecision under mutex), cycle.ts (runGuardianCycle: per-pool price resolver), flip.ts (bid-ask flip lifecycle), scheduler.ts (non-overlapping interval), mutex.ts.
-src/strategy/        catalog.ts (6 named strategies, executableNow flags), sizing.ts (suggestSizing advisory + sizingGuard HARD cap).
-src/mcp/             tools.ts (buildTools — 24 tools), server.ts (registerTools + StreamableHTTP, 401 gate, localhost-bound), auth.ts (checkBearer, fail-closed).
+src/strategy/        catalog.ts (6 named strategies, executableNow flags), sizing.ts (suggestSizing advisory + sizingGuard HARD cap), entry.ts (entryGate economics), watchTrigger.ts (pure watchlist re-entry trigger).
+src/mcp/             tools.ts (buildTools — 28 tools), server.ts (registerTools + StreamableHTTP, 401 gate, localhost-bound), auth.ts (checkBearer, fail-closed).
 ```
 
 PnL is computed self-contained: on-chain `currentValueSol` + our recorded `deploy_amount_sol` cost basis. NOT from an external Meteora deposit API. Derivation lives in the guardian (`state.ts`), not in `chain/`.
 
-## MCP tools (24)
+## MCP tools (28)
 
 Read/research: `screen_pools`, `list_positions`, `get_wallet_balance`, `get_active_bin`, `get_token_info`, `get_token_narrative`, `get_recent_decisions`, `get_config`, `get_screening_config`, `get_strategies`, `get_sizing`, `check_entry`.
+Watchlist (pre-entry candidates): `watch_add`, `watch_remove`, `list_watch`, `check_watch`. Holds pools that passed token-safety but failed entry timing (too thin) so the harness can re-poll a short list on a tight cadence instead of re-running discovery. Each carries a 24h-volume re-entry trigger (defaults to `minEntryVol24hUsd`); `check_watch` evaluates it against live volume via the pure `watchTrigger.ts` (fail-safe: bad data → not triggered). Distinct from `pool_memory` (post-trade scorecard) and `cooldowns` (post-action throttle).
 Config/lists: `update_config`, `update_screening_config`, `blacklist_add/remove`, `blocklist_add/remove`.
 
 Two config stores: `update_config` edits `RuntimeConfig` (guardian/sizing knobs); `update_screening_config` edits `ScreeningConfig` (pool filter thresholds). Both persist in the `config` table — screening keys carry a `screening.` prefix so they never collide. `screen_pools` reads `getScreeningConfig` each call, so filter edits take effect immediately. Both update tools are per-key type-validated (anti-poison).
