@@ -9,6 +9,7 @@ import { buildTools } from "../../src/mcp/tools.js";
 import { createMutex } from "../../src/guardian/mutex.js";
 import { makeTestContext } from "../helpers/chain.js";
 import type { ChainContext } from "../../src/chain/context.js";
+import { SOL_MINT } from "../../src/chain/context.js";
 
 let db: Database;
 let tools: ReturnType<typeof buildTools>;
@@ -75,6 +76,25 @@ test("check_watch fetches live Meteora metrics when economics omitted", async ()
   expect(r.entry.ok).toBe(true);
   expect(r.deployReady).toBe(true);
   expect(String((fetchImpl as any).mock.calls[0][0])).toContain("timeframe=24h");
+});
+
+test("check_watch converts positionSol to USD via the live SOL price", async () => {
+  const fetchImpl = vi.fn(async (url: unknown) => {
+    const u = String(url);
+    if (u.includes("/pools")) {
+      return { ok: true, status: 200, json: async () => ({ data: [{ pool_address: "poolA", tvl: 30_000, volume: 80_000, fee_active_tvl_ratio: 0.02 }] }) } as unknown as Response;
+    }
+    // Jupiter assets/search for SOL → $160
+    return { ok: true, status: 200, json: async () => [{ id: SOL_MINT, usdPrice: 160 }] } as unknown as Response;
+  }) as unknown as typeof fetch;
+  const ctx = makeTestContext({ fetchImpl });
+  await tools.watch_add.handler(tc(ctx), { pool: "poolA" });
+
+  const r = await tools.check_watch.handler(tc(ctx), { pool: "poolA", positionSol: 0.5 }) as { positionUsd: number; solPriceUsd: number; deployReady: boolean; entry: { ok: boolean } };
+  expect(r.solPriceUsd).toBe(160);
+  expect(r.positionUsd).toBe(80); // 0.5 SOL × $160
+  expect(r.entry.ok).toBe(true);
+  expect(r.deployReady).toBe(true);
 });
 
 test("check_watch is fail-safe when the live fetch errors", async () => {

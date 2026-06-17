@@ -224,6 +224,7 @@ export function buildTools(): Record<string, ToolDef> {
         "Evaluate a watchlisted pool for re-entry. By default fetches the pool's LIVE 24h volume/TVL/fees from Meteora itself (no harness fetch needed) — just pass the pool and, to run the economics gate, positionUsd. Checks the volume trigger (vol ≥ stored threshold) and, when positionUsd is known, folds in the full check_entry gate (dead-pool floor + size-diluted yield hurdle), returning deployReady = triggered AND entry.ok. Pass vol24hUsd (and optionally feePerDayUsd/poolTvlUsd) to override the live fetch with manual numbers. Fail-safe: live fetch failure or bad data → not triggered / not deploy-ready. Updates last-checked timestamp.",
       inputSchema: {
         pool: z.string(),
+        positionSol: z.number().optional(),
         positionUsd: z.number().optional(),
         vol24hUsd: z.number().optional(),
         feePerDayUsd: z.number().optional(),
@@ -269,7 +270,20 @@ export function buildTools(): Record<string, ToolDef> {
         }
 
         const trigger = evalWatchTrigger(vol24hUsd, item.trigger_vol24h_usd);
-        const positionUsd = a.positionUsd as number | undefined;
+
+        // Resolve the position size in USD for the economics gate: explicit
+        // positionUsd wins; otherwise convert positionSol (the unit get_sizing
+        // returns) via the live SOL/USD price. Fail-safe: no usable size → no entry.
+        let positionUsd = a.positionUsd as number | undefined;
+        const positionSol = a.positionSol as number | undefined;
+        let solPriceUsd: number | undefined;
+        if (positionUsd === undefined && positionSol !== undefined) {
+          const p = (await getTokenInfo(t.ctx, SOL_MINT))[0]?.price;
+          if (typeof p === "number" && Number.isFinite(p) && p > 0) {
+            solPriceUsd = p;
+            positionUsd = positionSol * p;
+          }
+        }
         const canEntry =
           positionUsd !== undefined && feePerDayUsd !== undefined && poolTvlUsd !== undefined;
         const entry = canEntry
@@ -288,7 +302,9 @@ export function buildTools(): Record<string, ToolDef> {
           reason: trigger.reason,
           triggerVol24hUsd: item.trigger_vol24h_usd,
           reasonBlocked: item.reason,
-          entry, // null when positionUsd not supplied (volume-only pre-filter)
+          positionUsd: positionUsd ?? null,
+          solPriceUsd: solPriceUsd ?? null,
+          entry, // null when no position size supplied (volume-only pre-filter)
           deployReady: trigger.triggered && entry !== null && entry.ok,
         };
       },
