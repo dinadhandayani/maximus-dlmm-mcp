@@ -23,6 +23,7 @@ import type { ScreeningConfig } from "../screening/types.js";
 import { blacklistAdd, blacklistRemove, blocklistAdd, blocklistRemove } from "../db/repos/lists.js";
 import { watchAdd, watchRemove, listWatch, getWatch, touchWatch } from "../db/repos/watchlist.js";
 import { evalWatchTrigger } from "../strategy/watchTrigger.js";
+import { getPoolMetrics24h } from "../screening/feeMetrics.js";
 import { STRATEGIES } from "../strategy/catalog.js";
 import { suggestSizing, sizingGuard } from "../strategy/sizing.js";
 import { entryGate } from "../strategy/entry.js";
@@ -220,33 +221,60 @@ export function buildTools(): Record<string, ToolDef> {
     },
     check_watch: {
       description:
-        "Evaluate a watchlisted pool for re-entry. Always checks the volume trigger (vol ≥ stored threshold). If feePerDayUsd, poolTvlUsd and positionUsd are ALSO supplied, folds in the full check_entry economics gate (dead-pool floor + size-diluted yield hurdle) and returns deployReady = triggered AND entry.ok — one call replaces check_watch+check_entry. Volume-only (omit economics) stays a cheap pre-filter. Fail-safe: bad/missing data → not triggered / not deploy-ready. Updates last-checked timestamp.",
+        "Evaluate a watchlisted pool for re-entry. By default fetches the pool's LIVE 24h volume/TVL/fees from Meteora itself (no harness fetch needed) — just pass the pool and, to run the economics gate, positionUsd. Checks the volume trigger (vol ≥ stored threshold) and, when positionUsd is known, folds in the full check_entry gate (dead-pool floor + size-diluted yield hurdle), returning deployReady = triggered AND entry.ok. Pass vol24hUsd (and optionally feePerDayUsd/poolTvlUsd) to override the live fetch with manual numbers. Fail-safe: live fetch failure or bad data → not triggered / not deploy-ready. Updates last-checked timestamp.",
       inputSchema: {
         pool: z.string(),
-        vol24hUsd: z.number(),
+        positionUsd: z.number().optional(),
+        vol24hUsd: z.number().optional(),
         feePerDayUsd: z.number().optional(),
         poolTvlUsd: z.number().optional(),
-        positionUsd: z.number().optional(),
       },
       handler: async (t, a) => {
         const pool = a.pool as string;
         const item = getWatch(t.db, pool);
         if (!item) return { success: false, error: `not on watchlist: ${pool}` };
         const cfg = getConfig(t.db);
-        const vol24hUsd = a.vol24hUsd as number;
-        const trigger = evalWatchTrigger(vol24hUsd, item.trigger_vol24h_usd);
         touchWatch(t.db, pool, Date.now());
 
-        const hasEconomics =
-          a.feePerDayUsd !== undefined && a.poolTvlUsd !== undefined && a.positionUsd !== undefined;
-        const entry = hasEconomics
+        // Source the economics: manual override when vol24hUsd is given, else live Meteora fetch.
+        const manual = a.vol24hUsd !== undefined;
+        let vol24hUsd: number;
+        let feePerDayUsd: number | undefined;
+        let poolTvlUsd: number | undefined;
+        let source: "manual" | "live";
+        if (manual) {
+          vol24hUsd = a.vol24hUsd as number;
+          feePerDayUsd = a.feePerDayUsd as number | undefined;
+          poolTvlUsd = a.poolTvlUsd as number | undefined;
+          source = "manual";
+        } else {
+          const live = await getPoolMetrics24h(t.ctx, pool);
+          if (!live) {
+            return {
+              pool,
+              token: item.token,
+              source: "live",
+              triggered: false,
+              reason: "live pool metrics unavailable",
+              triggerVol24hUsd: item.trigger_vol24h_usd,
+              reasonBlocked: item.reason,
+              entry: null,
+              deployReady: false,
+            };
+          }
+          vol24hUsd = live.vol24hUsd;
+          feePerDayUsd = live.feePerDayUsd;
+          poolTvlUsd = live.tvlUsd;
+          source = "live";
+        }
+
+        const trigger = evalWatchTrigger(vol24hUsd, item.trigger_vol24h_usd);
+        const positionUsd = a.positionUsd as number | undefined;
+        const canEntry =
+          positionUsd !== undefined && feePerDayUsd !== undefined && poolTvlUsd !== undefined;
+        const entry = canEntry
           ? entryGate(
-              {
-                vol24hUsd,
-                feePerDayUsd: a.feePerDayUsd as number,
-                poolTvlUsd: a.poolTvlUsd as number,
-                positionUsd: a.positionUsd as number,
-              },
+              { vol24hUsd, feePerDayUsd: feePerDayUsd as number, poolTvlUsd: poolTvlUsd as number, positionUsd: positionUsd as number },
               { minEntryVol24hUsd: cfg.minEntryVol24hUsd, minEntryDailyYieldPct: cfg.minEntryDailyYieldPct },
             )
           : null;
@@ -254,11 +282,13 @@ export function buildTools(): Record<string, ToolDef> {
         return {
           pool,
           token: item.token,
+          source,
+          vol24hUsd,
           triggered: trigger.triggered,
           reason: trigger.reason,
           triggerVol24hUsd: item.trigger_vol24h_usd,
           reasonBlocked: item.reason,
-          entry, // null when economics not supplied (volume-only pre-filter)
+          entry, // null when positionUsd not supplied (volume-only pre-filter)
           deployReady: trigger.triggered && entry !== null && entry.ok,
         };
       },

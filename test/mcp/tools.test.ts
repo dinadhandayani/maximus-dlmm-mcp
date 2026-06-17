@@ -60,6 +60,33 @@ test("watch_add then check_watch: volume-only pre-filter, then folded entry gate
   expect(thin.deployReady).toBe(false);
 });
 
+test("check_watch fetches live Meteora metrics when economics omitted", async () => {
+  const fetchImpl = vi.fn(async () =>
+    ({ ok: true, status: 200, json: async () => ({ data: [{ pool_address: "poolA", tvl: 30_000, volume: 80_000, fee_active_tvl_ratio: 0.02 }] }) }) as unknown as Response,
+  ) as unknown as typeof fetch;
+  const ctx = makeTestContext({ fetchImpl });
+  await tools.watch_add.handler(tc(ctx), { pool: "poolA", token: "Meepcat-SOL" });
+
+  // no vol/fee/tvl passed -> live fetch; feePerDay = 0.02 * 30k = 600 -> healthy
+  const r = await tools.check_watch.handler(tc(ctx), { pool: "poolA", positionUsd: 200 }) as { source: string; triggered: boolean; deployReady: boolean; entry: { ok: boolean }; vol24hUsd: number };
+  expect(r.source).toBe("live");
+  expect(r.vol24hUsd).toBe(80_000);
+  expect(r.triggered).toBe(true);
+  expect(r.entry.ok).toBe(true);
+  expect(r.deployReady).toBe(true);
+  expect(String((fetchImpl as any).mock.calls[0][0])).toContain("timeframe=24h");
+});
+
+test("check_watch is fail-safe when the live fetch errors", async () => {
+  const fetchImpl = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) }) as unknown as Response) as unknown as typeof fetch;
+  const ctx = makeTestContext({ fetchImpl });
+  await tools.watch_add.handler(tc(ctx), { pool: "poolA" });
+  const r = await tools.check_watch.handler(tc(ctx), { pool: "poolA", positionUsd: 200 }) as { triggered: boolean; deployReady: boolean; reason: string };
+  expect(r.triggered).toBe(false);
+  expect(r.deployReady).toBe(false);
+  expect(r.reason).toContain("unavailable");
+});
+
 test("check_watch on an unknown pool fails", async () => {
   const ctx = makeTestContext();
   const r = await tools.check_watch.handler(tc(ctx), { pool: "ghost", vol24hUsd: 1 }) as { success: boolean };
