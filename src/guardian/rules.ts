@@ -82,6 +82,24 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
     };
   }
 
+  // 4b. OOR_ALL_BASE — out of range and fully converted to base (all-token, e.g.
+  // price dumped through the bottom). Take what's left and leave; do NOT rebalance
+  // down into the just-dumped token (re-centering would close at the bottom and
+  // redeploy lower — chasing the dump). STOP_LOSS guards loss before this; re-entry
+  // is the harness's job. Mirror of OOR_ALL_QUOTE, beats the OUT_OF_RANGE rebalance.
+  // Safe against broken valuation: quoteFrac is forced to 0 only when value is
+  // unresolved (state.ts), but the cycle skips base-heavy positions with an
+  // unresolved price BEFORE reaching here (cycle.ts), so 0 here means genuinely
+  // all-base, never a fabricated value.
+  if (!s.skipOor && !s.inRange && s.minutesOutOfRange >= c.oorWaitMinutes && s.quoteFrac <= 0.02) {
+    return {
+      action: "CLOSE",
+      rule: "OOR_ALL_BASE",
+      reason: `out of range ${s.minutesOutOfRange}min and all base (${s.quoteFrac} <= 0.02) — taking SOL, not chasing the dump`,
+      metrics: { minutesOutOfRange: s.minutesOutOfRange, oorWaitMinutes: c.oorWaitMinutes, quoteFrac: s.quoteFrac },
+    };
+  }
+
   // 5. OUT_OF_RANGE — re-center once it has stayed out long enough.
   // Skip for token-side single-side positions that are out of range by design.
   if (!s.skipOor && !s.inRange && s.minutesOutOfRange >= c.oorWaitMinutes) {
