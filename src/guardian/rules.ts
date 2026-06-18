@@ -69,7 +69,20 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
     };
   }
 
-  // 4. OUT_OF_RANGE — re-center once it has stayed out long enough.
+  // 4. OOR_ALL_QUOTE — out of range and fully converted to quote (all-SOL, e.g.
+  // price pumped through the top). Take the SOL and leave; do NOT rebalance back
+  // into a just-pumped token at a higher price. Re-entry is the harness's job.
+  // Beats the OUT_OF_RANGE rebalance below; same skip/wait gating.
+  if (!s.skipOor && !s.inRange && s.minutesOutOfRange >= c.oorWaitMinutes && s.quoteFrac >= 0.98) {
+    return {
+      action: "CLOSE",
+      rule: "OOR_ALL_QUOTE",
+      reason: `out of range ${s.minutesOutOfRange}min and all quote (${s.quoteFrac} >= 0.98) — taking SOL`,
+      metrics: { minutesOutOfRange: s.minutesOutOfRange, oorWaitMinutes: c.oorWaitMinutes, quoteFrac: s.quoteFrac },
+    };
+  }
+
+  // 5. OUT_OF_RANGE — re-center once it has stayed out long enough.
   // Skip for token-side single-side positions that are out of range by design.
   if (!s.skipOor && !s.inRange && s.minutesOutOfRange >= c.oorWaitMinutes) {
     return {
@@ -80,7 +93,7 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
     };
   }
 
-  // 5. LOW_YIELD — cull unproductive positions, but only after a grace period.
+  // 6. LOW_YIELD — cull unproductive positions, but only after a grace period.
   // LOW_YIELD uses exclusive `<`: a position earning exactly the threshold is acceptable
   // and kept (the other rules fire at their boundary; this one intentionally does not).
   if (s.minutesOpen >= c.lowYieldGraceMinutes && s.feePerTvl24h < c.lowYieldThreshold) {

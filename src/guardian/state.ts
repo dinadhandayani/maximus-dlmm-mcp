@@ -68,6 +68,10 @@ export function derivePositionState(
   const peakPnlPct = Math.max(position.peak_pnl_pct, pnlPct);
   const minutesOutOfRange = minutesOutOfRangeFromSnapshots(onChain.inRange, snapshotsNewestFirst, now);
   const minutesOpen = Math.max(0, (now - position.deployed_at) / 60_000);
+  // Quote (SOL) share of liquidity value. 1 = base fully converted to SOL
+  // (price pumped through the top). 0 on unresolved value — fail-safe so the
+  // all-quote exit never fires on broken valuation.
+  const quoteFrac = onChain.currentValueSol > 0 ? onChain.quoteAmount / onChain.currentValueSol : 0;
   return {
     pnlPct,
     peakPnlPct,
@@ -75,6 +79,7 @@ export function derivePositionState(
     minutesOutOfRange,
     feePerTvl24h,
     minutesOpen,
+    quoteFrac,
     skipOor,
   };
 }

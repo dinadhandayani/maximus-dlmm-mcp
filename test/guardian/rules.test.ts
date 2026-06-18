@@ -21,6 +21,7 @@ const healthy: PositionState = {
   minutesOutOfRange: 0,
   feePerTvl24h: 0.2,
   minutesOpen: 120,
+  quoteFrac: 0.5, // mixed inventory by default (not all-quote)
 };
 
 test("STAY when no rule fires", () => {
@@ -137,6 +138,45 @@ test("priority: OUT_OF_RANGE beats LOW_YIELD", () => {
     cfg,
   );
   expect(d.rule).toBe("OUT_OF_RANGE");
+});
+
+test("OOR_ALL_QUOTE closes (not rebalance) when out of range and fully quote", () => {
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 30, quoteFrac: 0.98 }, cfg);
+  expect(d.rule).toBe("OOR_ALL_QUOTE");
+  expect(d.action).toBe("CLOSE");
+});
+
+test("OUT_OF_RANGE rebalances (not all-quote close) when inventory is mixed", () => {
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 30, quoteFrac: 0.97 }, cfg);
+  expect(d.rule).toBe("OUT_OF_RANGE");
+  expect(d.action).toBe("REBALANCE");
+});
+
+test("OOR_ALL_QUOTE does NOT fire while in range", () => {
+  const d = evaluateRules({ ...healthy, inRange: true, minutesOutOfRange: 0, quoteFrac: 1 }, cfg);
+  expect(d.rule).not.toBe("OOR_ALL_QUOTE");
+  expect(d.action).toBe("STAY");
+});
+
+test("OOR_ALL_QUOTE does NOT fire before the wait elapses", () => {
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 29, quoteFrac: 1 }, cfg);
+  expect(d.rule).not.toBe("OOR_ALL_QUOTE");
+  expect(d.action).toBe("STAY");
+});
+
+test("OOR_ALL_QUOTE is skipped when skipOor is set (token-side positions)", () => {
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 60, quoteFrac: 1, skipOor: true }, cfg);
+  expect(d.rule).not.toBe("OOR_ALL_QUOTE");
+  expect(d.action).toBe("STAY");
+});
+
+test("priority: STOP_LOSS beats OOR_ALL_QUOTE", () => {
+  const d = evaluateRules({ ...healthy, pnlPct: -25, inRange: false, minutesOutOfRange: 60, quoteFrac: 1 }, cfg);
+  expect(d.rule).toBe("STOP_LOSS");
+});
+
+test("OOR_ALL_QUOTE imposes no cooldown", () => {
+  expect(deriveCooldown("OOR_ALL_QUOTE", { priorOorEvents: 5 }, cdCfg)).toBeNull();
 });
 
 test("decision carries reason and metrics", () => {
