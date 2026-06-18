@@ -187,7 +187,7 @@ export function buildTools(): Record<string, ToolDef> {
         token: z.string().optional(),
         baseMint: z.string().optional(),
         reason: z.string().optional(),
-        triggerVol24hUsd: z.number().positive().optional(),
+        triggerVolUsd: z.number().positive().optional(),
         note: z.string().optional(),
       },
       handler: async (t, a) => {
@@ -199,7 +199,7 @@ export function buildTools(): Record<string, ToolDef> {
             token: a.token as string | undefined,
             baseMint: a.baseMint as string | undefined,
             reason: a.reason as string | undefined,
-            triggerVol24hUsd: (a.triggerVol24hUsd as number | undefined) ?? cfg.minEntryVol24hUsd,
+            triggerVolUsd: (a.triggerVolUsd as number | undefined) ?? cfg.minEntryVol1hUsd,
             note: a.note as string | undefined,
           },
           Date.now(),
@@ -259,7 +259,7 @@ export function buildTools(): Record<string, ToolDef> {
               source: "live",
               triggered: false,
               reason: "live pool metrics unavailable",
-              triggerVol24hUsd: item.trigger_vol24h_usd,
+              triggerVolUsd: item.trigger_vol_usd,
               reasonBlocked: item.reason,
               entry: null,
               deployReady: false,
@@ -271,7 +271,7 @@ export function buildTools(): Record<string, ToolDef> {
           source = "live";
         }
 
-        const trigger = evalWatchTrigger(vol24hUsd, item.trigger_vol24h_usd);
+        const trigger = evalWatchTrigger(vol24hUsd, item.trigger_vol_usd);
 
         // Resolve the position size in USD for the economics gate: explicit
         // positionUsd wins; otherwise convert positionSol (the unit get_sizing
@@ -302,7 +302,7 @@ export function buildTools(): Record<string, ToolDef> {
           vol24hUsd,
           triggered: trigger.triggered,
           reason: trigger.reason,
-          triggerVol24hUsd: item.trigger_vol24h_usd,
+          triggerVolUsd: item.trigger_vol_usd,
           reasonBlocked: item.reason,
           positionUsd: positionUsd ?? null,
           solPriceUsd: solPriceUsd ?? null,

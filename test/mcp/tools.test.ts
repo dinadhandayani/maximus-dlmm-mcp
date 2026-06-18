@@ -34,9 +34,9 @@ test("watch_add then check_watch: volume-only pre-filter, then folded entry gate
   const ctx = makeTestContext();
   // default trigger = minEntryVol24hUsd (50k)
   await tools.watch_add.handler(tc(ctx), { pool: "poolA", token: "Meepcat-SOL", reason: "dumping, thin" });
-  const list = await tools.list_watch.handler(tc(ctx), {}) as Array<{ pool: string; trigger_vol24h_usd: number }>;
+  const list = await tools.list_watch.handler(tc(ctx), {}) as Array<{ pool: string; trigger_vol_usd: number }>;
   expect(list).toHaveLength(1);
-  expect(list[0].trigger_vol24h_usd).toBe(getConfig(db).minEntryVol24hUsd);
+  expect(list[0].trigger_vol_usd).toBe(getConfig(db).minEntryVol1hUsd);
 
   // below trigger -> not triggered, no economics -> not deploy-ready
   const cold = await tools.check_watch.handler(tc(ctx), { pool: "poolA", vol24hUsd: 2_000 }) as { triggered: boolean; deployReady: boolean; entry: unknown };
