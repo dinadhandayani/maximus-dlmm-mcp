@@ -4,7 +4,9 @@ export type SizingMode = "flat" | "compound";
 
 export interface RuntimeConfig {
   slPct: number;            // stop-loss trigger (negative pct)
+  takeProfitPct: number;    // hard take-profit: close when pnl >= this (<=0 disables)
   trailingDropPct: number;  // trailing TP drop from peak
+  trailingActivationPct: number; // trailing arms only after peak >= this (0 = any positive peak)
   oorWaitMinutes: number;   // minutes out-of-range before rebalance
   lowYieldThreshold: number; // min fee/tvl 24h
   lowYieldGraceMinutes: number; // min position age before LOW_YIELD can fire
@@ -30,7 +32,9 @@ export interface RuntimeConfig {
 
 export const DEFAULT_CONFIG: RuntimeConfig = {
   slPct: -20,
+  takeProfitPct: 0, // disabled by default; harness opts in
   trailingDropPct: 7,
+  trailingActivationPct: 0, // arm trailing at any positive peak (legacy behavior)
   oorWaitMinutes: 30,
   lowYieldThreshold: 0.05,
   lowYieldGraceMinutes: 60,

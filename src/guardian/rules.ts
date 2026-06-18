@@ -37,9 +37,27 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
     };
   }
 
-  // 2. TRAILING_TP — lock in gains after being in profit.
+  // 2. TAKE_PROFIT — hard close once the profit target is hit. Disabled when
+  // takeProfitPct <= 0. Beats TRAILING_TP so a target reached on the way up
+  // locks in immediately rather than waiting for a pullback.
+  if (c.takeProfitPct > 0 && s.pnlPct >= c.takeProfitPct) {
+    return {
+      action: "CLOSE",
+      rule: "TAKE_PROFIT",
+      reason: `pnl ${s.pnlPct}% >= take-profit ${c.takeProfitPct}%`,
+      metrics: { pnlPct: s.pnlPct, takeProfitPct: c.takeProfitPct },
+    };
+  }
+
+  // 3. TRAILING_TP — lock in gains after being in profit. Arms only once the
+  // peak has reached trailingActivationPct (and is positive); below that a tiny
+  // early peak can't trigger a premature trailing close.
   const drop = s.peakPnlPct - s.pnlPct;
-  if (s.peakPnlPct > 0 && drop >= c.trailingDropPct) {
+  if (
+    s.peakPnlPct > 0 &&
+    s.peakPnlPct >= c.trailingActivationPct &&
+    drop >= c.trailingDropPct
+  ) {
     return {
       action: "CLOSE",
       rule: "TRAILING_TP",
@@ -48,7 +66,7 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
     };
   }
 
-  // 3. OUT_OF_RANGE — re-center once it has stayed out long enough.
+  // 4. OUT_OF_RANGE — re-center once it has stayed out long enough.
   // Skip for token-side single-side positions that are out of range by design.
   if (!s.skipOor && !s.inRange && s.minutesOutOfRange >= c.oorWaitMinutes) {
     return {
@@ -59,7 +77,7 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
     };
   }
 
-  // 4. LOW_YIELD — cull unproductive positions, but only after a grace period.
+  // 5. LOW_YIELD — cull unproductive positions, but only after a grace period.
   // LOW_YIELD uses exclusive `<`: a position earning exactly the threshold is acceptable
   // and kept (the other rules fire at their boundary; this one intentionally does not).
   if (s.minutesOpen >= c.lowYieldGraceMinutes && s.feePerTvl24h < c.lowYieldThreshold) {
@@ -94,5 +112,5 @@ export function deriveCooldown(
     }
     return null;
   }
-  return null; // STOP_LOSS, TRAILING_TP
+  return null; // STOP_LOSS, TAKE_PROFIT, TRAILING_TP
 }

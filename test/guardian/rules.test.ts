@@ -4,7 +4,9 @@ import type { PositionState, RuleConfig, CooldownConfig } from "../../src/guardi
 
 const cfg: RuleConfig = {
   slPct: -20,
+  takeProfitPct: 0, // disabled by default
   trailingDropPct: 7,
+  trailingActivationPct: 0, // arm trailing at any positive peak (legacy behavior)
   oorWaitMinutes: 30,
   lowYieldThreshold: 0.05,
   lowYieldGraceMinutes: 60,
@@ -30,6 +32,51 @@ test("STOP_LOSS fires at and below threshold (closes)", () => {
   expect(evaluateRules({ ...healthy, pnlPct: -20 }, cfg).rule).toBe("STOP_LOSS");
   expect(evaluateRules({ ...healthy, pnlPct: -25 }, cfg).action).toBe("CLOSE");
   expect(evaluateRules({ ...healthy, pnlPct: -19.9 }, cfg).rule).not.toBe("STOP_LOSS");
+});
+
+test("TAKE_PROFIT fires when pnl reaches the hard target (closes)", () => {
+  const tp = { ...cfg, takeProfitPct: 10 };
+  expect(evaluateRules({ ...healthy, pnlPct: 10, peakPnlPct: 10 }, tp).rule).toBe("TAKE_PROFIT");
+  expect(evaluateRules({ ...healthy, pnlPct: 12, peakPnlPct: 12 }, tp).action).toBe("CLOSE");
+});
+
+test("TAKE_PROFIT does NOT fire below the target", () => {
+  const tp = { ...cfg, takeProfitPct: 10 };
+  expect(evaluateRules({ ...healthy, pnlPct: 9.9, peakPnlPct: 9.9 }, tp).rule).not.toBe("TAKE_PROFIT");
+});
+
+test("TAKE_PROFIT is disabled when takeProfitPct <= 0", () => {
+  const d = evaluateRules({ ...healthy, pnlPct: 50, peakPnlPct: 50 }, cfg); // takeProfitPct 0
+  expect(d.rule).not.toBe("TAKE_PROFIT");
+});
+
+test("priority: TAKE_PROFIT beats TRAILING_TP", () => {
+  const tp = { ...cfg, takeProfitPct: 10 };
+  // pnl 10 hits TP; also dropped 10 from peak 20 (>= trailing 7)
+  const d = evaluateRules({ ...healthy, pnlPct: 10, peakPnlPct: 20 }, tp);
+  expect(d.rule).toBe("TAKE_PROFIT");
+});
+
+test("priority: STOP_LOSS beats TAKE_PROFIT", () => {
+  // both armed, opposite signs cannot co-trigger; assert ordering holds with disabled tp irrelevant
+  const tp = { ...cfg, takeProfitPct: 10 };
+  const d = evaluateRules({ ...healthy, pnlPct: -25, peakPnlPct: 30 }, tp);
+  expect(d.rule).toBe("STOP_LOSS");
+});
+
+test("trailing does NOT arm until peak reaches trailingActivationPct", () => {
+  const c = { ...cfg, trailingActivationPct: 10 };
+  // peak 8 < activation 10: trailing must not fire even though drop (8 - 0 = 8) >= 7
+  const d = evaluateRules({ ...healthy, peakPnlPct: 8, pnlPct: 0 }, c);
+  expect(d.rule).not.toBe("TRAILING_TP");
+  expect(d.action).toBe("STAY");
+});
+
+test("trailing arms once peak reaches trailingActivationPct and drop met", () => {
+  const c = { ...cfg, trailingActivationPct: 10 };
+  const d = evaluateRules({ ...healthy, peakPnlPct: 12, pnlPct: 5 }, c); // peak>=10, drop 7
+  expect(d.rule).toBe("TRAILING_TP");
+  expect(d.action).toBe("CLOSE");
 });
 
 test("TRAILING_TP fires when drop from a positive peak >= threshold", () => {
@@ -117,8 +164,9 @@ test("OUT_OF_RANGE imposes repeat_oor cooldown on the third event", () => {
   expect(cd).toEqual({ ms: cdCfg.repeatOorCooldownMs, reason: "repeat_oor" });
 });
 
-test("STOP_LOSS and TRAILING_TP impose no cooldown", () => {
+test("STOP_LOSS, TAKE_PROFIT and TRAILING_TP impose no cooldown", () => {
   expect(deriveCooldown("STOP_LOSS", { priorOorEvents: 5 }, cdCfg)).toBeNull();
+  expect(deriveCooldown("TAKE_PROFIT", { priorOorEvents: 5 }, cdCfg)).toBeNull();
   expect(deriveCooldown("TRAILING_TP", { priorOorEvents: 5 }, cdCfg)).toBeNull();
 });
 

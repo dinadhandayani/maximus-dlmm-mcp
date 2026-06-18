@@ -1,7 +1,12 @@
 import type { RuntimeConfig } from "../db/repos/config.js";
 
 /** The exit rules, in fixed priority order. */
-export type RuleType = "STOP_LOSS" | "TRAILING_TP" | "OUT_OF_RANGE" | "LOW_YIELD";
+export type RuleType =
+  | "STOP_LOSS"
+  | "TAKE_PROFIT"
+  | "TRAILING_TP"
+  | "OUT_OF_RANGE"
+  | "LOW_YIELD";
 
 /** What the guardian should do with a position this tick. */
 export type ActionType = "CLOSE" | "REBALANCE" | "STAY";
@@ -24,7 +29,13 @@ export interface PositionState {
 /** The subset of runtime config the rule engine reads. */
 export type RuleConfig = Pick<
   RuntimeConfig,
-  "slPct" | "trailingDropPct" | "oorWaitMinutes" | "lowYieldThreshold" | "lowYieldGraceMinutes"
+  | "slPct"
+  | "takeProfitPct"
+  | "trailingDropPct"
+  | "trailingActivationPct"
+  | "oorWaitMinutes"
+  | "lowYieldThreshold"
+  | "lowYieldGraceMinutes"
 >;
 
 /** The decision for one position this tick. */
