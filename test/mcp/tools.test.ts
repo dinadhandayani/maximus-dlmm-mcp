@@ -228,6 +228,22 @@ test("update_config rejects a non-number for a numeric key", async () => {
   expect(typeof getConfig(db).slPct).toBe("number");
 });
 
+test("update_config coerces a numeric string into a number for a numeric key", async () => {
+  const ctx = makeTestContext();
+  const r = (await tools.update_config.handler(tc(ctx), { key: "trailingDropPct", value: "5" })) as { success: boolean; value?: unknown };
+  expect(r.success).toBe(true);
+  expect(r.value).toBe(5);
+  // stored as a real number, never the string "5" (anti-poison)
+  expect(getConfig(db).trailingDropPct).toBe(5);
+  expect(typeof getConfig(db).trailingDropPct).toBe("number");
+});
+
+test("update_config coerces a negative numeric string", async () => {
+  const ctx = makeTestContext();
+  await tools.update_config.handler(tc(ctx), { key: "slPct", value: "-30" });
+  expect(getConfig(db).slPct).toBe(-30);
+});
+
 test("update_config rejects an invalid sizingMode value", async () => {
   const ctx = makeTestContext();
   const r = (await tools.update_config.handler(tc(ctx), { key: "sizingMode", value: "aggressive" })) as { success: boolean };

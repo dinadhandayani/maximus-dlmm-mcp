@@ -117,7 +117,8 @@ export function buildTools(): Record<string, ToolDef> {
       handler: async (t, a) => recentDecisions(t.db, (a.limit as number | undefined) ?? 20),
     },
     get_config: {
-      description: "Current runtime config (guardian thresholds, etc.).",
+      description:
+        "Current runtime config (guardian thresholds, etc.). Exit knobs: slPct (stop-loss, negative), takeProfitPct (hard TP, 0=off), trailingDropPct (trailing drop from peak), trailingActivationPct (peak floor before trailing arms, 0=any positive peak), oorWaitMinutes, lowYieldThreshold.",
       inputSchema: {},
       handler: async (t) => getConfig(t.db),
     },
@@ -312,17 +313,21 @@ export function buildTools(): Record<string, ToolDef> {
 
     // ── Config / state ──
     update_config: {
-      description: "Update one runtime config key (e.g. slPct, sizingMode, oorWaitMinutes).",
+      description: "Update one runtime config key (e.g. slPct, takeProfitPct, trailingDropPct, trailingActivationPct, sizingMode, oorWaitMinutes).",
       inputSchema: { key: z.string(), value: z.union([z.number(), z.string()]) },
       handler: async (t, a) => {
         const key = a.key as string;
         if (!(key in DEFAULT_CONFIG)) return { success: false, error: `unknown config key: ${key}` };
-        const value = a.value;
+        let value = a.value;
         if (key === "sizingMode") {
           if (value !== "flat" && value !== "compound") {
             return { success: false, error: "sizingMode must be 'flat' or 'compound'" };
           }
         } else if (typeof (DEFAULT_CONFIG as unknown as Record<string, unknown>)[key] === "number") {
+          // Harnesses sometimes send numeric values as strings ("5"). Coerce a
+          // numeric string to a number, but NEVER store the raw string — a string
+          // in a numeric key once silently disabled stop-loss (anti-poison).
+          if (typeof value === "string" && value.trim() !== "") value = Number(value);
           if (typeof value !== "number" || !Number.isFinite(value)) {
             return { success: false, error: `${key} must be a finite number` };
           }
