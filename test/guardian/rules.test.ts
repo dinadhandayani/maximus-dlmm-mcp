@@ -7,6 +7,7 @@ const cfg: RuleConfig = {
   takeProfitPct: 0, // disabled by default
   trailingDropPct: 7,
   trailingActivationPct: 0, // arm trailing at any positive peak (legacy behavior)
+  trailingMinExitPct: 0, // never realize a loss via trailing
   oorWaitMinutes: 30,
   lowYieldThreshold: 0.05,
   lowYieldGraceMinutes: 60,
@@ -201,4 +202,32 @@ test("OUT_OF_RANGE is skipped when skipOor is set (token-side positions)", () =>
 test("STOP_LOSS still fires for a skipOor position", () => {
   const d = evaluateRules({ ...healthy, pnlPct: -25, skipOor: true }, cfg);
   expect(d.rule).toBe("STOP_LOSS");
+});
+
+test("TRAILING_TP does not fire below the profit floor (default 0)", () => {
+  // peak +6, now -5: drop 11 >= 3, but pnl -5 < floor 0 -> no trailing close
+  const c = { ...cfg, trailingDropPct: 3, trailingMinExitPct: 0 };
+  const d = evaluateRules({ ...healthy, peakPnlPct: 6, pnlPct: -5 }, c);
+  expect(d.rule).not.toBe("TRAILING_TP");
+  expect(d.action).toBe("STAY"); // slPct -20 not breached; nothing else fires
+});
+
+test("TRAILING_TP fires when still at or above the profit floor", () => {
+  // peak +6, now +2: drop 4 >= 3, pnl +2 >= floor 0 -> close
+  const c = { ...cfg, trailingDropPct: 3, trailingMinExitPct: 0 };
+  const d = evaluateRules({ ...healthy, peakPnlPct: 6, pnlPct: 2 }, c);
+  expect(d.rule).toBe("TRAILING_TP");
+  expect(d.action).toBe("CLOSE");
+});
+
+test("trailingMinExitPct uses a >= boundary", () => {
+  const c = { ...cfg, trailingDropPct: 3, trailingMinExitPct: 1 };
+  expect(evaluateRules({ ...healthy, peakPnlPct: 6, pnlPct: 1 }, c).rule).toBe("TRAILING_TP"); // exactly floor -> fires
+  expect(evaluateRules({ ...healthy, peakPnlPct: 6, pnlPct: 0.5 }, c).rule).not.toBe("TRAILING_TP"); // below floor -> no
+});
+
+test("negative trailingMinExitPct restores pure drop-from-peak (legacy)", () => {
+  const c = { ...cfg, trailingDropPct: 3, trailingMinExitPct: -100 };
+  const d = evaluateRules({ ...healthy, peakPnlPct: 6, pnlPct: -5 }, c);
+  expect(d.rule).toBe("TRAILING_TP");
 });
