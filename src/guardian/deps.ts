@@ -4,6 +4,10 @@ import { closePosition } from "../chain/close.js";
 import { deployPosition } from "../chain/deploy.js";
 import { getPoolFeePerTvl24h } from "../screening/feeMetrics.js";
 import { getWalletBalances } from "../chain/balances.js";
+import type { ChainContext } from "../chain/context.js";
+import { PublicKey } from "../chain/context.js";
+import type { MeteoraPnlEntry } from "../chain/types.js";
+import { fetchDlmmPnlForPool } from "../chain/depositHistory.js";
 
 /**
  * The chain/screening operations the guardian needs, injected so the runtime is
@@ -12,6 +16,14 @@ import { getWalletBalances } from "../chain/balances.js";
  * (without it, base holdings value at 0 -> a healthy in-range position reads a
  * large false loss).
  */
+export interface DepositHistoryArgs {
+  pool: string;
+  positionAddrs: string[];
+  wallet: string;
+  ttlMs: number;
+  now: number;
+}
+
 export interface GuardianDeps {
   getOnChainPositions: typeof getOnChainPositions;
   getActiveBin: typeof getActiveBin;
@@ -19,8 +31,53 @@ export interface GuardianDeps {
   closePosition: typeof closePosition;
   deployPosition: typeof deployPosition;
   getWalletBalances: typeof getWalletBalances;
+  getDepositHistory?: (
+    ctx: ChainContext,
+    args: DepositHistoryArgs,
+  ) => Promise<Record<string, MeteoraPnlEntry | null>>;
 }
 
 export function realGuardianDeps(): GuardianDeps {
-  return { getOnChainPositions, getActiveBin, getPoolFeePerTvl24h, closePosition, deployPosition, getWalletBalances };
+  const cache = new Map<
+    string,
+    { at: number; byPosition: Record<string, MeteoraPnlEntry>; sigByPosition: Record<string, string | null> }
+  >();
+
+  const getDepositHistory = async (
+    ctx: ChainContext,
+    { pool, positionAddrs, wallet, ttlMs, now }: DepositHistoryArgs,
+  ): Promise<Record<string, MeteoraPnlEntry | null>> => {
+    const sigByPosition: Record<string, string | null> = {};
+    await Promise.all(
+      positionAddrs.map(async (addr) => {
+        try {
+          const sigs = await ctx.connection.getSignaturesForAddress(new PublicKey(addr), { limit: 1 });
+          sigByPosition[addr] = sigs?.[0]?.signature ?? null;
+        } catch {
+          sigByPosition[addr] = null;
+        }
+      }),
+    );
+
+    const cached = cache.get(pool);
+    const ageOk = cached !== undefined && now - cached.at < ttlMs;
+    const sigsMatch = cached !== undefined && positionAddrs.every((a) => cached.sigByPosition[a] === sigByPosition[a]);
+
+    let byPosition: Record<string, MeteoraPnlEntry>;
+    if (ageOk && sigsMatch && cached) {
+      byPosition = cached.byPosition;
+    } else {
+      byPosition = await fetchDlmmPnlForPool(ctx, pool, wallet);
+      cache.set(pool, { at: now, byPosition, sigByPosition });
+    }
+
+    const out: Record<string, MeteoraPnlEntry | null> = {};
+    for (const addr of positionAddrs) out[addr] = byPosition[addr] ?? null;
+    return out;
+  };
+
+  return {
+    getOnChainPositions, getActiveBin, getPoolFeePerTvl24h, closePosition, deployPosition, getWalletBalances,
+    getDepositHistory,
+  };
 }
