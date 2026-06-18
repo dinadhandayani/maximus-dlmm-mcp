@@ -110,3 +110,15 @@ test("swap failure: claim still success, swapSkipped set", async () => {
   getBal.mockRestore();
   swapSpy.mockRestore();
 });
+
+test("swap returns success:false: claim still success, swapSkipped set", async () => {
+  const ctx = ctxWith(poolMock(), { dryRun: false, sendTx: vi.fn(async () => "SIG") });
+  const getBal = balPair(10, 30);
+  const swapSpy = vi.spyOn(swapMod, "swapToken").mockResolvedValue({ success: false, error: "no route" } as any);
+  const out = await claimFees(ctx, { positionAddress: POS, poolAddress: POOL, baseMint: BASE, minSwapSol: 0.01 });
+  expect(out.success).toBe(true);
+  expect(out.autoSwapped).toBeUndefined();
+  expect(out.swapSkipped).toBe("swap failed");
+  getBal.mockRestore();
+  swapSpy.mockRestore();
+});

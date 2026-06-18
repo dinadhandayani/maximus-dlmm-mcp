@@ -71,6 +71,8 @@ export async function claimFees(ctx: ChainContext, args: ClaimArgs): Promise<Cla
             if (swap.success) {
               result.autoSwapped = true;
               result.solReceived = swap.amountOut;
+            } else {
+              result.swapSkipped = "swap failed";
             }
           } else {
             result.swapSkipped = "below minSwapSol";
