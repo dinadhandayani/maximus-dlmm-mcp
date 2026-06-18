@@ -6,6 +6,7 @@ export type RuleType =
   | "TAKE_PROFIT"
   | "TRAILING_TP"
   | "OOR_ALL_QUOTE"
+  | "OOR_ALL_BASE"
   | "OUT_OF_RANGE"
   | "LOW_YIELD";
 

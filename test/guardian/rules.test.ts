@@ -152,6 +152,41 @@ test("OUT_OF_RANGE rebalances (not all-quote close) when inventory is mixed", ()
   expect(d.action).toBe("REBALANCE");
 });
 
+test("OOR_ALL_BASE closes (not rebalance) when out of range and fully base (token)", () => {
+  // price dumped through the bottom → position fully converted to base token.
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 30, quoteFrac: 0.02 }, cfg);
+  expect(d.rule).toBe("OOR_ALL_BASE");
+  expect(d.action).toBe("CLOSE");
+});
+
+test("OUT_OF_RANGE rebalances (not all-base close) when still partly quote", () => {
+  // just above the all-base threshold → mixed inventory, still re-centers.
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 30, quoteFrac: 0.03 }, cfg);
+  expect(d.rule).toBe("OUT_OF_RANGE");
+  expect(d.action).toBe("REBALANCE");
+});
+
+test("OOR_ALL_BASE does NOT fire before the wait elapses", () => {
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 29, quoteFrac: 0 }, cfg);
+  expect(d.rule).not.toBe("OOR_ALL_BASE");
+  expect(d.action).toBe("STAY");
+});
+
+test("OOR_ALL_BASE is skipped when skipOor is set (token-side positions)", () => {
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 60, quoteFrac: 0, skipOor: true }, cfg);
+  expect(d.rule).not.toBe("OOR_ALL_BASE");
+  expect(d.action).toBe("STAY");
+});
+
+test("priority: STOP_LOSS beats OOR_ALL_BASE", () => {
+  const d = evaluateRules({ ...healthy, pnlPct: -25, inRange: false, minutesOutOfRange: 60, quoteFrac: 0 }, cfg);
+  expect(d.rule).toBe("STOP_LOSS");
+});
+
+test("OOR_ALL_BASE imposes no cooldown", () => {
+  expect(deriveCooldown("OOR_ALL_BASE", { priorOorEvents: 5 }, cdCfg)).toBeNull();
+});
+
 test("OOR_ALL_QUOTE does NOT fire while in range", () => {
   const d = evaluateRules({ ...healthy, inRange: true, minutesOutOfRange: 0, quoteFrac: 1 }, cfg);
   expect(d.rule).not.toBe("OOR_ALL_QUOTE");
