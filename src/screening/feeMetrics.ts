@@ -61,3 +61,26 @@ export async function getPoolMetrics24h(ctx: ChainContext, poolAddress: string):
     return null;
   }
 }
+
+/**
+ * The pool's traded volume (USD) over a single Meteora timeframe window (e.g.
+ * "1h", "30m", "24h). Used by the watchlist re-entry trigger to detect a wake-up
+ * faster than the 24h number can. Returns null on any error / missing / non-finite
+ * volume (caller treats null as not-triggered — fail-safe).
+ */
+export async function getPoolVolume(
+  ctx: ChainContext,
+  poolAddress: string,
+  timeframe: string,
+): Promise<number | null> {
+  const queryString = `page_size=1&timeframe=${encodeURIComponent(timeframe)}&filter_by=pool_address=${poolAddress}`;
+  try {
+    const res = await ctx.fetchImpl(`${POOL_DISCOVERY_BASE}/pools?${queryString}`);
+    if (!res.ok) return null;
+    const body = (await res.json()) as { data?: Array<{ volume?: number }> };
+    const vol = body.data?.[0]?.volume;
+    return typeof vol === "number" && Number.isFinite(vol) ? vol : null;
+  } catch {
+    return null;
+  }
+}
