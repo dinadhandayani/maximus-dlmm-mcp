@@ -478,3 +478,9 @@ test("deploy_flip deploys a SOL bid-leg tagged managed", async () => {
   expect(JSON.parse(np!.deploy_params)).toMatchObject({ managed: "bid_ask_flip", leg: "sol", flipCount: 0, span: 20 });
   expect(recentDecisions(db, 5)[0].action).toBe("deploy_flip");
 });
+
+test("update_config rejects a non-numeric minEntryVol1hUsd (anti-poison)", async () => {
+  const ctx = makeTestContext();
+  const r = await tools.update_config.handler(tc(ctx), { key: "minEntryVol1hUsd", value: "abc" });
+  expect((r as { success: boolean }).success).toBe(false);
+});

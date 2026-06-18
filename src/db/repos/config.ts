@@ -29,6 +29,8 @@ export interface RuntimeConfig {
   // ── entry economics gate (advisory; see strategy/entry.ts + check_entry tool) ──
   minEntryVol24hUsd: number;    // pool 24h volume floor (dead-pool kill)
   minEntryDailyYieldPct: number; // size-diluted daily fee-yield hurdle
+  minEntryVol1hUsd: number;     // watchlist trigger floor over the trigger window (default 5000)
+  triggerTimeframe: string;     // Meteora timeframe for the watchlist volume trigger (default "1h")
   // ── Meteora /pnl deposit-history cache ──
   depositCacheTtlSec: number;   // Meteora /pnl deposit-history cache TTL (seconds)
 }
@@ -58,6 +60,8 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   maxFlips: 6,
   minEntryVol24hUsd: 50_000,
   minEntryDailyYieldPct: 1.0,
+  minEntryVol1hUsd: 5000,
+  triggerTimeframe: "1h",
   depositCacheTtlSec: 300,
 };
 
