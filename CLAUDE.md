@@ -60,7 +60,7 @@ src/strategy/        catalog.ts (6 named strategies, executableNow flags), sizin
 src/mcp/             tools.ts (buildTools — 28 tools), server.ts (registerTools + StreamableHTTP, 401 gate, localhost-bound), auth.ts (checkBearer, fail-closed).
 ```
 
-PnL is computed self-contained: on-chain `currentValueSol` + our recorded `deploy_amount_sol` cost basis. NOT from an external Meteora deposit API. Derivation lives in the guardian (`state.ts`), not in `chain/`.
+PnL uses the full-meridian identity, hybrid-sourced (`derivePositionState` in `state.ts`, not `chain/`). For **real** positions the guardian cycle batch-fetches per-pool deposit/withdraw/claimed-fee history from the Meteora `/pnl` API (`chain/depositHistory.ts`, sig+TTL cached in `realGuardianDeps`'s `getDepositHistory` closure, `depositCacheTtlSec` default 300, `paper-*` excluded): `pnl = currentValueSol + unclaimedFee + withdrawals + claimedFees − deposits`, over deposits. When the API is down / returns deposits ≤ 0, and always for **paper** positions, it falls back to a self-record path: `currentValueSol + unclaimedFee + claimed_fees_sol − deploy_amount_sol`, over `deploy_amount_sol`. The `claimed_fees_sol` column is folded in so a mid-life `claim_fees` (recorded by that MCP tool, live + non-paper only) never fabricates a loss. Meteora's *precomputed* pnl pct is deliberately ignored (stale → would falsely suppress exits). This `pnlPct` gates STOP_LOSS / TRAILING_TP. See `docs/superpowers/specs/2026-06-18-maximus-fullmeridian-pnl-design.md`.
 
 ## MCP tools (28)
 
