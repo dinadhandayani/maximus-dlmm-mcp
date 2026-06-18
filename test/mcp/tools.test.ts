@@ -32,31 +32,31 @@ test("registry exposes the expected tool names", () => {
 
 test("watch_add then check_watch: volume-only pre-filter, then folded entry gate", async () => {
   const ctx = makeTestContext();
-  // default trigger = minEntryVol24hUsd (50k)
+  // default trigger = minEntryVol1hUsd (5000)
   await tools.watch_add.handler(tc(ctx), { pool: "poolA", token: "Meepcat-SOL", reason: "dumping, thin" });
   const list = await tools.list_watch.handler(tc(ctx), {}) as Array<{ pool: string; trigger_vol_usd: number }>;
   expect(list).toHaveLength(1);
   expect(list[0].trigger_vol_usd).toBe(getConfig(db).minEntryVol1hUsd);
 
   // below trigger -> not triggered, no economics -> not deploy-ready
-  const cold = await tools.check_watch.handler(tc(ctx), { pool: "poolA", vol24hUsd: 2_000 }) as { triggered: boolean; deployReady: boolean; entry: unknown };
-  expect(cold.triggered).toBe(false);
+  const cold = await tools.check_watch.handler(tc(ctx), { pool: "poolA", triggerVolUsd: 2_000, vol24hUsd: 2_000 }) as { triggered: boolean; deployReady: boolean; entry: unknown };
+  expect(cold.triggered).toBe(false); // 2,000 < default trigger 5,000
   expect(cold.entry).toBeNull();
   expect(cold.deployReady).toBe(false);
 
-  // volume recovered but economics omitted -> triggered, still not deploy-ready
-  const warm = await tools.check_watch.handler(tc(ctx), { pool: "poolA", vol24hUsd: 80_000 }) as { triggered: boolean; deployReady: boolean };
+  // trigger volume recovered but economics omitted -> triggered, still not deploy-ready
+  const warm = await tools.check_watch.handler(tc(ctx), { pool: "poolA", triggerVolUsd: 80_000, vol24hUsd: 80_000 }) as { triggered: boolean; deployReady: boolean };
   expect(warm.triggered).toBe(true);
   expect(warm.deployReady).toBe(false);
 
   // full economics, healthy yield -> deployReady
-  const hot = await tools.check_watch.handler(tc(ctx), { pool: "poolA", vol24hUsd: 80_000, feePerDayUsd: 600, poolTvlUsd: 30_000, positionUsd: 200 }) as { triggered: boolean; deployReady: boolean; entry: { ok: boolean } };
+  const hot = await tools.check_watch.handler(tc(ctx), { pool: "poolA", triggerVolUsd: 80_000, vol24hUsd: 80_000, feePerDayUsd: 600, poolTvlUsd: 30_000, positionUsd: 200 }) as { triggered: boolean; deployReady: boolean; entry: { ok: boolean } };
   expect(hot.triggered).toBe(true);
   expect(hot.entry.ok).toBe(true);
   expect(hot.deployReady).toBe(true);
 
   // triggered but yield too low -> not deploy-ready
-  const thin = await tools.check_watch.handler(tc(ctx), { pool: "poolA", vol24hUsd: 80_000, feePerDayUsd: 1, poolTvlUsd: 30_000, positionUsd: 200 }) as { deployReady: boolean; entry: { ok: boolean } };
+  const thin = await tools.check_watch.handler(tc(ctx), { pool: "poolA", triggerVolUsd: 80_000, vol24hUsd: 80_000, feePerDayUsd: 1, poolTvlUsd: 30_000, positionUsd: 200 }) as { deployReady: boolean; entry: { ok: boolean } };
   expect(thin.entry.ok).toBe(false);
   expect(thin.deployReady).toBe(false);
 });
@@ -75,7 +75,9 @@ test("check_watch fetches live Meteora metrics when economics omitted", async ()
   expect(r.triggered).toBe(true);
   expect(r.entry.ok).toBe(true);
   expect(r.deployReady).toBe(true);
-  expect(String((fetchImpl as any).mock.calls[0][0])).toContain("timeframe=24h");
+  const urls = (fetchImpl as any).mock.calls.map((c: any[]) => String(c[0]));
+  expect(urls.some((u: string) => u.includes("timeframe=24h"))).toBe(true);
+  expect(urls.some((u: string) => u.includes("timeframe=1h"))).toBe(true);
 });
 
 test("check_watch converts positionSol to USD via the live SOL price", async () => {
@@ -105,6 +107,18 @@ test("check_watch is fail-safe when the live fetch errors", async () => {
   expect(r.triggered).toBe(false);
   expect(r.deployReady).toBe(false);
   expect(r.reason).toContain("unavailable");
+});
+
+test("check_watch trigger uses the short window, independent of 24h economics", async () => {
+  const ctx = makeTestContext();
+  await tools.watch_add.handler(tc(ctx), { pool: "poolA", triggerVolUsd: 5_000 });
+  // 1h volume given via manual triggerVolUsd; no 24h economics -> triggered, entry null
+  const r = await tools.check_watch.handler(tc(ctx), { pool: "poolA", triggerVolUsd: 9_000 }) as { triggered: boolean; deployReady: boolean; entry: unknown; triggerTimeframe: string; curTriggerVolUsd: number };
+  expect(r.triggered).toBe(true);
+  expect(r.curTriggerVolUsd).toBe(9_000);
+  expect(r.triggerTimeframe).toBe("1h");
+  expect(r.entry).toBeNull();
+  expect(r.deployReady).toBe(false);
 });
 
 test("check_watch on an unknown pool fails", async () => {
