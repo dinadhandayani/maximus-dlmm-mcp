@@ -66,3 +66,8 @@ test("minEntryVol1hUsd and triggerTimeframe defaults", () => {
   expect(c.minEntryVol1hUsd).toBe(5000);
   expect(c.triggerTimeframe).toBe("1h");
 });
+
+test("minSwapSol defaults to 0.01", () => {
+  seedDefaults(db);
+  expect(getConfig(db).minSwapSol).toBe(0.01);
+});
