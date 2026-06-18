@@ -32,6 +32,21 @@ test("peakPnlPct is max(stored, current)", () => {
   expect(derivePositionState(posRow({ peak_pnl_pct: 5 }), onchain({ currentValueSol: 1.2 }), 0.1, [], 0).peakPnlPct).toBeCloseTo(20);
 });
 
+test("quoteFrac is 1 when inventory is all quote (base fully converted to SOL)", () => {
+  const s = derivePositionState(posRow(), onchain({ baseAmount: 0, quoteAmount: 1.5, currentValueSol: 1.5 }), 0.1, [], 0);
+  expect(s.quoteFrac).toBeCloseTo(1);
+});
+
+test("quoteFrac is the quote share of total value for mixed inventory", () => {
+  const s = derivePositionState(posRow(), onchain({ baseAmount: 10, quoteAmount: 0.6, currentValueSol: 2.0 }), 0.1, [], 0);
+  expect(s.quoteFrac).toBeCloseTo(0.3);
+});
+
+test("quoteFrac is 0 when value is unresolved (fail-safe, no auto-close)", () => {
+  const s = derivePositionState(posRow(), onchain({ baseAmount: 0, quoteAmount: 0, currentValueSol: 0 }), 0.1, [], 0);
+  expect(s.quoteFrac).toBe(0);
+});
+
 test("unclaimed fees count toward value (base fees priced via implied price)", () => {
   const oc = onchain({ baseAmount: 1, quoteAmount: 0, currentValueSol: 2, unclaimedFeeBase: 0.5, unclaimedFeeQuote: 0 });
   const s = derivePositionState(posRow({ deploy_amount_sol: 1 }), oc, 0.1, [], 0);

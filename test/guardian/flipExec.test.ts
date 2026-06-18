@@ -33,7 +33,7 @@ function deps(over: Partial<GuardianDeps> = {}): GuardianDeps {
 function oc(over: Partial<OnChainPosition> = {}): OnChainPosition {
   return { position: "pos1", pool: "PoolA", baseMint: "MintX", lowerBin: 90, upperBin: 110, activeBin: 80, inRange: false, baseAmount: 0, quoteAmount: 0, unclaimedFeeBase: 0, unclaimedFeeQuote: 0, currentValueSol: 1, ...over };
 }
-const state = (pnl = 5): PositionState => ({ pnlPct: pnl, peakPnlPct: pnl, inRange: false, minutesOutOfRange: 0, feePerTvl24h: 0.1, minutesOpen: 10 });
+const state = (pnl = 5): PositionState => ({ pnlPct: pnl, peakPnlPct: pnl, inRange: false, minutesOutOfRange: 0, feePerTvl24h: 0.1, minutesOpen: 10, quoteFrac: 0.5 });
 
 test("FLIP_TO_TOKEN: closes (skipSwap) and redeploys token-only; new token leg inserted", async () => {
   const close = vi.fn(async () => ({ success: true, txs: ["SIG"] }));

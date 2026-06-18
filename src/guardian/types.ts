@@ -5,6 +5,7 @@ export type RuleType =
   | "STOP_LOSS"
   | "TAKE_PROFIT"
   | "TRAILING_TP"
+  | "OOR_ALL_QUOTE"
   | "OUT_OF_RANGE"
   | "LOW_YIELD";
 
@@ -23,6 +24,7 @@ export interface PositionState {
   minutesOutOfRange: number; // consecutive minutes currently out of range (0 if in range)
   feePerTvl24h: number;      // trailing 24h fee yield over TVL
   minutesOpen: number;       // age of the position in minutes
+  quoteFrac: number;         // quote (SOL) share of total position value, 0..1; 1 = all-SOL (pumped out the top)
   skipOor?: boolean; // true for single-side token positions that are out of range by design
 }
 
