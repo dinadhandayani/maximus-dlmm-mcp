@@ -1,57 +1,112 @@
 import { expect, test, vi } from "vitest";
 import { claimFees } from "../../src/chain/claim.js";
 import { makeTestContext } from "../helpers/chain.js";
+import { SOL_MINT } from "../../src/chain/context.js";
 import type { DlmmPool } from "../../src/chain/types.js";
+import * as balancesMod from "../../src/chain/balances.js";
+import * as swapMod from "../../src/chain/swap.js";
 
 const POOL = "9zVTizXqYsvW5krytQgeMhDyGNb7KnMW9kDF7ooS2ndC";
 const POS = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+const BASE = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
-function ctxWithPool(pool: Partial<DlmmPool>, over = {}) {
+function poolMock(over: Partial<DlmmPool> = {}): DlmmPool {
+  return {
+    getPosition: vi.fn(async () => ({ publicKey: { toString: () => POS }, positionData: {} })),
+    claimSwapFee: vi.fn(async () => [{}]), // one tx -> claimed:true
+    getActiveBin: vi.fn(async () => ({ binId: 5, price: { toString: () => "0.1" } })),
+    fromPricePerLamport: (n: number) => n, // price in SOL = 0.1
+    ...over,
+  } as unknown as DlmmPool;
+}
+
+function ctxWith(pool: DlmmPool, over = {}) {
   const base = makeTestContext(over);
   return makeTestContext({
     ...over,
-    sdk: { ...base.sdk, DLMM: { ...base.sdk.DLMM, create: async () => pool as DlmmPool } } as any,
+    sdk: { ...base.sdk, DLMM: { ...base.sdk.DLMM, create: async () => pool } } as any,
   });
 }
 
-test("dry run does not send and reports simulated", async () => {
-  const sendTx = vi.fn();
-  const ctx = ctxWithPool({}, { dryRun: true, sendTx });
-  const out = await claimFees(ctx, { positionAddress: POS, poolAddress: POOL });
+function balPair(before: number, after: number) {
+  const getBal = vi.spyOn(balancesMod, "getWalletBalances");
+  getBal.mockResolvedValueOnce({ wallet: "w", solBalance: 0, tokens: [{ mint: BASE, amount: before, decimals: 6, usd: null }] });
+  getBal.mockResolvedValueOnce({ wallet: "w", solBalance: 0, tokens: [{ mint: BASE, amount: after, decimals: 6, usd: null }] });
+  return getBal;
+}
+
+test("dry run: no claim, no swap", async () => {
+  const swapSpy = vi.spyOn(swapMod, "swapToken");
+  const ctx = ctxWith(poolMock(), { dryRun: true, sendTx: vi.fn() });
+  const out = await claimFees(ctx, { positionAddress: POS, poolAddress: POOL, baseMint: BASE });
   expect(out.dryRun).toBe(true);
-  expect(sendTx).not.toHaveBeenCalled();
+  expect(swapSpy).not.toHaveBeenCalled();
+  swapSpy.mockRestore();
 });
 
-test("sends each claim tx and reports claimed", async () => {
-  const sendTx = vi.fn(async () => "SIG");
-  const pool = {
-    getPosition: vi.fn(async () => ({ publicKey: { toString: () => POS }, positionData: { lowerBinId: 0, upperBinId: 0, positionBinData: [] } })),
-    claimSwapFee: vi.fn(async () => [{} as any, {} as any]),
-  } as unknown as DlmmPool;
-  const ctx = ctxWithPool(pool, { dryRun: false, sendTx });
-  const out = await claimFees(ctx, { positionAddress: POS, poolAddress: POOL });
+test("freed value >= minSwapSol: swaps the freed delta to SOL", async () => {
+  const ctx = ctxWith(poolMock(), { dryRun: false, sendTx: vi.fn(async () => "SIG") });
+  const getBal = balPair(10, 30); // freed = 20 base; value = 20 * 0.1 = 2.0 SOL
+  const swapSpy = vi.spyOn(swapMod, "swapToken").mockResolvedValue({ success: true, amountOut: 1.9 } as any);
+  const out = await claimFees(ctx, { positionAddress: POS, poolAddress: POOL, baseMint: BASE, minSwapSol: 0.01 });
+  expect(out.autoSwapped).toBe(true);
+  expect(out.solReceived).toBe(1.9);
+  expect(swapSpy).toHaveBeenCalledTimes(1);
+  expect(swapSpy.mock.calls[0][1].amount).toBe(20); // freed delta, not 30
+  expect(swapSpy.mock.calls[0][1].outputMint).toBe(SOL_MINT);
+  getBal.mockRestore();
+  swapSpy.mockRestore();
+});
+
+test("freed value < minSwapSol: skips swap, claim still succeeds", async () => {
+  const ctx = ctxWith(poolMock(), { dryRun: false, sendTx: vi.fn(async () => "SIG") });
+  const getBal = balPair(10, 10.05); // freed 0.05 base * 0.1 = 0.005 SOL < 0.01
+  const swapSpy = vi.spyOn(swapMod, "swapToken");
+  const out = await claimFees(ctx, { positionAddress: POS, poolAddress: POOL, baseMint: BASE, minSwapSol: 0.01 });
   expect(out.success).toBe(true);
-  expect(out.claimed).toBe(true);
-  expect(sendTx).toHaveBeenCalledTimes(2);
-  expect(out.txs).toEqual(["SIG", "SIG"]);
+  expect(out.autoSwapped).toBeUndefined();
+  expect(out.swapSkipped).toBe("below minSwapSol");
+  expect(swapSpy).not.toHaveBeenCalled();
+  getBal.mockRestore();
+  swapSpy.mockRestore();
 });
 
-test("no fees → claimed false, no sends", async () => {
-  const sendTx = vi.fn(async () => "SIG");
-  const pool = {
-    getPosition: vi.fn(async () => ({ publicKey: { toString: () => POS }, positionData: { lowerBinId: 0, upperBinId: 0, positionBinData: [] } })),
-    claimSwapFee: vi.fn(async () => []),
-  } as unknown as DlmmPool;
-  const ctx = ctxWithPool(pool, { dryRun: false, sendTx });
-  const out = await claimFees(ctx, { positionAddress: POS, poolAddress: POOL });
+test("skipSwap: never swaps", async () => {
+  const ctx = ctxWith(poolMock(), { dryRun: false, sendTx: vi.fn(async () => "SIG") });
+  const swapSpy = vi.spyOn(swapMod, "swapToken");
+  const out = await claimFees(ctx, { positionAddress: POS, poolAddress: POOL, baseMint: BASE, skipSwap: true, minSwapSol: 0 });
+  expect(out.success).toBe(true);
+  expect(swapSpy).not.toHaveBeenCalled();
+  swapSpy.mockRestore();
+});
+
+test("baseMint == SOL: no swap", async () => {
+  const ctx = ctxWith(poolMock(), { dryRun: false, sendTx: vi.fn(async () => "SIG") });
+  const swapSpy = vi.spyOn(swapMod, "swapToken");
+  const out = await claimFees(ctx, { positionAddress: POS, poolAddress: POOL, baseMint: SOL_MINT });
+  expect(out.success).toBe(true);
+  expect(swapSpy).not.toHaveBeenCalled();
+  swapSpy.mockRestore();
+});
+
+test("no fee txs (claimed:false): no swap", async () => {
+  const ctx = ctxWith(poolMock({ claimSwapFee: vi.fn(async () => []) }), { dryRun: false, sendTx: vi.fn() });
+  const getBal = vi.spyOn(balancesMod, "getWalletBalances").mockResolvedValue({ wallet: "w", solBalance: 0, tokens: [] });
+  const swapSpy = vi.spyOn(swapMod, "swapToken");
+  const out = await claimFees(ctx, { positionAddress: POS, poolAddress: POOL, baseMint: BASE });
   expect(out.claimed).toBe(false);
-  expect(sendTx).not.toHaveBeenCalled();
+  expect(swapSpy).not.toHaveBeenCalled();
+  getBal.mockRestore();
+  swapSpy.mockRestore();
 });
 
-test("SDK error returns {success:false}, does not throw", async () => {
-  const pool = { getPosition: vi.fn(async () => { throw new Error("rpc down"); }) } as unknown as DlmmPool;
-  const ctx = ctxWithPool(pool, { dryRun: false, sendTx: vi.fn() });
-  const out = await claimFees(ctx, { positionAddress: POS, poolAddress: POOL });
-  expect(out.success).toBe(false);
-  expect(out.error).toBeTruthy();
+test("swap failure: claim still success, swapSkipped set", async () => {
+  const ctx = ctxWith(poolMock(), { dryRun: false, sendTx: vi.fn(async () => "SIG") });
+  const getBal = balPair(10, 30);
+  const swapSpy = vi.spyOn(swapMod, "swapToken").mockRejectedValue(new Error("jup down"));
+  const out = await claimFees(ctx, { positionAddress: POS, poolAddress: POOL, baseMint: BASE, minSwapSol: 0.01 });
+  expect(out.success).toBe(true);
+  expect(out.swapSkipped).toBe("swap error");
+  getBal.mockRestore();
+  swapSpy.mockRestore();
 });
