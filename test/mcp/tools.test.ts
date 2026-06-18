@@ -10,6 +10,7 @@ import { createMutex } from "../../src/guardian/mutex.js";
 import { makeTestContext } from "../helpers/chain.js";
 import type { ChainContext } from "../../src/chain/context.js";
 import { SOL_MINT } from "../../src/chain/context.js";
+import * as claimMod from "../../src/chain/claim.js";
 
 let db: Database;
 let tools: ReturnType<typeof buildTools>;
@@ -449,7 +450,10 @@ test("claim_fees records the pre-claim unclaimed delta into claimed_fees_sol (li
       getAllLbPairPositionsByUser: async () => new Map([[POOL, info]]),
     },
   } as any;
-  const ctx = makeTestContext({ dryRun: false, sdk, connection: {} as any, sendTx: vi.fn(async () => "SIG") });
+  const ctx = makeTestContext({ dryRun: false, sdk, connection: {
+    getBalance: async () => 0,
+    getParsedTokenAccountsByOwner: async () => ({ value: [] }),
+  } as any, sendTx: vi.fn(async () => "SIG") });
 
   await tools.claim_fees.handler(tc(ctx), { positionAddress: POS, poolAddress: POOL });
 
@@ -503,4 +507,18 @@ test("update_config rejects a non-numeric minEntryVol1hUsd (anti-poison)", async
   const ctx = makeTestContext();
   const r = await tools.update_config.handler(tc(ctx), { key: "minEntryVol1hUsd", value: "abc" });
   expect((r as { success: boolean }).success).toBe(false);
+});
+
+test("claim_fees passes baseMint, skipSwap, and minSwapSol to claimFees", async () => {
+  const { insertPosition } = await import("../../src/db/repos/positions.js");
+  insertPosition(db, { id: "pos1", pool: "PoolA", base_mint: "MintX", quote_mint: "So111", strategy: "spot", bin_lower: 0, bin_upper: 10, deploy_amount_sol: 1, deploy_params: {}, deployed_at: 0 });
+  const spy = vi.spyOn(claimMod, "claimFees").mockResolvedValue({ success: true, claimed: false } as any);
+  const ctx = makeTestContext({ dryRun: true });
+  await tools.claim_fees.handler(tc(ctx), { positionAddress: "pos1", poolAddress: "PoolA", skipSwap: true });
+  expect(spy).toHaveBeenCalledTimes(1);
+  const arg = spy.mock.calls[0][1];
+  expect(arg.baseMint).toBe("MintX");
+  expect(arg.skipSwap).toBe(true);
+  expect(arg.minSwapSol).toBe(getConfig(db).minSwapSol);
+  spy.mockRestore();
 });
