@@ -54,3 +54,8 @@ test("depositCacheTtlSec defaults to 300", () => {
   seedDefaults(db);
   expect(getConfig(db).depositCacheTtlSec).toBe(300);
 });
+
+test("trailingMinExitPct defaults to 0", () => {
+  seedDefaults(db);
+  expect(getConfig(db).trailingMinExitPct).toBe(0);
+});

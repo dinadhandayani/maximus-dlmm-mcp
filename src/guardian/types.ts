@@ -33,6 +33,7 @@ export type RuleConfig = Pick<
   | "takeProfitPct"
   | "trailingDropPct"
   | "trailingActivationPct"
+  | "trailingMinExitPct"
   | "oorWaitMinutes"
   | "lowYieldThreshold"
   | "lowYieldGraceMinutes"

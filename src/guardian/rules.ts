@@ -51,12 +51,15 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
 
   // 3. TRAILING_TP — lock in gains after being in profit. Arms only once the
   // peak has reached trailingActivationPct (and is positive); below that a tiny
-  // early peak can't trigger a premature trailing close.
+  // early peak can't trigger a premature trailing close. The trailingMinExitPct
+  // floor blocks a trailing exit while pnl is below it (default 0 = never close
+  // at a loss; STOP_LOSS governs below the floor).
   const drop = s.peakPnlPct - s.pnlPct;
   if (
     s.peakPnlPct > 0 &&
     s.peakPnlPct >= c.trailingActivationPct &&
-    drop >= c.trailingDropPct
+    drop >= c.trailingDropPct &&
+    s.pnlPct >= c.trailingMinExitPct
   ) {
     return {
       action: "CLOSE",

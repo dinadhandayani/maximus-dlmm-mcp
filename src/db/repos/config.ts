@@ -7,6 +7,7 @@ export interface RuntimeConfig {
   takeProfitPct: number;    // hard take-profit: close when pnl >= this (<=0 disables)
   trailingDropPct: number;  // trailing TP drop from peak
   trailingActivationPct: number; // trailing arms only after peak >= this (0 = any positive peak)
+  trailingMinExitPct: number; // trailing only closes while pnl >= this (0 = never realize a loss; negative = legacy pure drop)
   oorWaitMinutes: number;   // minutes out-of-range before rebalance
   lowYieldThreshold: number; // min fee/tvl 24h
   lowYieldGraceMinutes: number; // min position age before LOW_YIELD can fire
@@ -37,6 +38,7 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   takeProfitPct: 0, // disabled by default; harness opts in
   trailingDropPct: 7,
   trailingActivationPct: 0, // arm trailing at any positive peak (legacy behavior)
+  trailingMinExitPct: 0, // never realize a loss via trailing
   oorWaitMinutes: 30,
   lowYieldThreshold: 0.05,
   lowYieldGraceMinutes: 60,
