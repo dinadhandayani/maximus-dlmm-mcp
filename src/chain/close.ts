@@ -5,6 +5,7 @@ import type { ChainContext } from "./context.js";
 import { SOL_MINT } from "./context.js";
 import { getWalletBalances } from "./balances.js";
 import { swapToken } from "./swap.js";
+import { settleFreedBase, type SettleOpts } from "./settle.js";
 
 export interface CloseArgs {
   positionAddress: string;
@@ -12,6 +13,8 @@ export interface CloseArgs {
   baseMint: string;
   /** Skip the base->SOL auto-swap after closing (default false). */
   skipSwap?: boolean;
+  /** Internal: tune the post-close balance settle poll (indexer lag). */
+  settle?: SettleOpts;
 }
 
 export interface CloseResult {
@@ -80,9 +83,7 @@ export async function closePosition(ctx: ChainContext, args: CloseArgs): Promise
 
     if (willSwap) {
       try {
-        const balances = await getWalletBalances(ctx);
-        const baseAfter = balances.tokens.find((t) => t.mint === args.baseMint)?.amount ?? 0;
-        const freed = baseAfter - baseBefore;
+        const freed = await settleFreedBase(ctx, args.baseMint, baseBefore, args.settle);
         if (freed > 0) {
           const swap = await swapToken(ctx, {
             inputMint: args.baseMint,

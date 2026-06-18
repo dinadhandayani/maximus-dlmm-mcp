@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Database } from "better-sqlite3";
 import { openDb } from "../../src/db/open.js";
-import { seedDefaults, getConfig } from "../../src/db/repos/config.js";
+import { seedDefaults, getConfig, setConfig } from "../../src/db/repos/config.js";
 import { getPosition } from "../../src/db/repos/positions.js";
 import { isBlacklisted } from "../../src/db/repos/lists.js";
 import { recentDecisions } from "../../src/db/repos/decisions.js";
@@ -17,6 +17,7 @@ let tools: ReturnType<typeof buildTools>;
 beforeEach(() => {
   db = openDb(":memory:");
   seedDefaults(db);
+  setConfig(db, "swapSettleMs", 0); // no real timer waits in the post-claim/close settle poll
   tools = buildTools();
 });
 

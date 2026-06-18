@@ -3,6 +3,7 @@ import type { ChainContext } from "./context.js";
 import { SOL_MINT } from "./context.js";
 import { getWalletBalances } from "./balances.js";
 import { swapToken } from "./swap.js";
+import { settleFreedBase, type SettleOpts } from "./settle.js";
 
 export interface ClaimArgs {
   positionAddress: string;
@@ -13,6 +14,8 @@ export interface ClaimArgs {
   skipSwap?: boolean;
   /** Min SOL value of the freed base before swapping (dust guard; default 0). */
   minSwapSol?: number;
+  /** Internal: tune the post-claim balance settle poll (indexer lag). */
+  settle?: SettleOpts;
 }
 
 export interface ClaimResult {
@@ -55,9 +58,7 @@ export async function claimFees(ctx: ChainContext, args: ClaimArgs): Promise<Cla
 
     if (willSwap) {
       try {
-        const balances = await getWalletBalances(ctx);
-        const baseAfter = balances.tokens.find((t) => t.mint === args.baseMint)?.amount ?? 0;
-        const freed = baseAfter - baseBefore;
+        const freed = await settleFreedBase(ctx, args.baseMint as string, baseBefore, args.settle);
         if (freed > 0) {
           const active = await pool.getActiveBin();
           const priceInSol = pool.fromPricePerLamport(Number(active.price.toString()));

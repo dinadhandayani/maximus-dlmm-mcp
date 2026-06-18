@@ -455,7 +455,13 @@ export function buildTools(): Record<string, ToolDef> {
           const pool = (a.poolAddress as string) ?? row?.pool;
           const baseMint = (a.baseMint as string) ?? row?.base_mint;
           if (!pool || !baseMint) return { success: false, error: "unknown pool/baseMint; pass poolAddress and baseMint" };
-          const res = await closePosition(t.ctx, { positionAddress: a.positionAddress as string, poolAddress: pool, baseMint });
+          const ccfg = getConfig(t.db);
+          const res = await closePosition(t.ctx, {
+            positionAddress: a.positionAddress as string,
+            poolAddress: pool,
+            baseMint,
+            settle: { attempts: ccfg.swapSettleAttempts, delayMs: ccfg.swapSettleMs },
+          });
           if (res.success && persistsState(t.ctx)) dbClosePosition(t.db, a.positionAddress as string, now);
           appendDecision(t.db, {
             ts: now, actor: "harness", action: "close_position", pool, position_id: a.positionAddress as string,
@@ -506,6 +512,7 @@ export function buildTools(): Record<string, ToolDef> {
             baseMint: row?.base_mint,
             skipSwap: a.skipSwap as boolean | undefined,
             minSwapSol: cfg.minSwapSol,
+            settle: { attempts: cfg.swapSettleAttempts, delayMs: cfg.swapSettleMs },
           });
           appendDecision(t.db, {
             ts: now, actor: "harness", action: "claim_fees", pool, position_id: posId,

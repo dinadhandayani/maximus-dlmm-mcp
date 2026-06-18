@@ -100,3 +100,67 @@ test("auto-swap swaps only the freed delta, not the full wallet balance", async 
   getBal.mockRestore();
   swapSpy.mockRestore();
 });
+
+test("auto-swap polls for the freed delta to settle before swapping (indexer lag)", async () => {
+  const sendTx = vi.fn(async () => "SIG");
+  const pool = {
+    getPosition: vi.fn(async () => positionWithLiquidity("100")),
+    claimSwapFee: vi.fn(async () => []),
+    removeLiquidity: vi.fn(async () => ({}) as any),
+    closePosition: vi.fn(),
+  } as unknown as DlmmPool;
+  const ctx = ctxWith(pool, { dryRun: false, sendTx });
+
+  const getBal = vi.spyOn(balancesMod, "getWalletBalances");
+  getBal
+    .mockResolvedValueOnce({ wallet: "w", solBalance: 0, tokens: [{ mint: BASE, amount: 50, decimals: 6, usd: null }] }) // before
+    .mockResolvedValueOnce({ wallet: "w", solBalance: 0, tokens: [{ mint: BASE, amount: 50, decimals: 6, usd: null }] }) // after #1: indexer lag, nothing freed yet
+    .mockResolvedValueOnce({ wallet: "w", solBalance: 0, tokens: [{ mint: BASE, amount: 150, decimals: 6, usd: null }] }); // after #2: settled
+  const swapSpy = vi.spyOn(swapMod, "swapToken").mockResolvedValue({ success: true, amountOut: 7 } as any);
+  const sleep = vi.fn(async () => {});
+
+  const out = await closePosition(ctx, {
+    positionAddress: POS,
+    poolAddress: POOL,
+    baseMint: BASE,
+    settle: { delayMs: 0, sleep },
+  });
+  expect(out.autoSwapped).toBe(true);
+  expect(swapSpy).toHaveBeenCalledTimes(1);
+  expect(swapSpy.mock.calls[0][1].amount).toBe(100); // freed delta seen only after the poll settles
+  expect(sleep).toHaveBeenCalled(); // waited out the indexer lag instead of giving up
+  getBal.mockRestore();
+  swapSpy.mockRestore();
+});
+
+test("auto-swap gives up after the settle attempts when nothing frees (no false swap)", async () => {
+  const sendTx = vi.fn(async () => "SIG");
+  const pool = {
+    getPosition: vi.fn(async () => positionWithLiquidity("100")),
+    claimSwapFee: vi.fn(async () => []),
+    removeLiquidity: vi.fn(async () => ({}) as any),
+    closePosition: vi.fn(),
+  } as unknown as DlmmPool;
+  const ctx = ctxWith(pool, { dryRun: false, sendTx });
+
+  const getBal = vi.spyOn(balancesMod, "getWalletBalances").mockResolvedValue({
+    wallet: "w",
+    solBalance: 0,
+    tokens: [{ mint: BASE, amount: 50, decimals: 6, usd: null }],
+  }); // never moves
+  const swapSpy = vi.spyOn(swapMod, "swapToken").mockResolvedValue({ success: true, amountOut: 7 } as any);
+  const sleep = vi.fn(async () => {});
+
+  const out = await closePosition(ctx, {
+    positionAddress: POS,
+    poolAddress: POOL,
+    baseMint: BASE,
+    settle: { attempts: 3, delayMs: 0, sleep },
+  });
+  expect(out.success).toBe(true);
+  expect(out.autoSwapped).toBeUndefined();
+  expect(swapSpy).not.toHaveBeenCalled();
+  expect(sleep).toHaveBeenCalledTimes(2); // 3 reads, sleep between them only
+  getBal.mockRestore();
+  swapSpy.mockRestore();
+});

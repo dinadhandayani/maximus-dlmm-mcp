@@ -58,6 +58,30 @@ test("freed value >= minSwapSol: swaps the freed delta to SOL", async () => {
   swapSpy.mockRestore();
 });
 
+test("polls for the freed delta to settle before swapping (indexer lag)", async () => {
+  const ctx = ctxWith(poolMock(), { dryRun: false, sendTx: vi.fn(async () => "SIG") });
+  const getBal = vi.spyOn(balancesMod, "getWalletBalances");
+  getBal
+    .mockResolvedValueOnce({ wallet: "w", solBalance: 0, tokens: [{ mint: BASE, amount: 10, decimals: 6, usd: null }] }) // before
+    .mockResolvedValueOnce({ wallet: "w", solBalance: 0, tokens: [{ mint: BASE, amount: 10, decimals: 6, usd: null }] }) // after #1: indexer lag
+    .mockResolvedValueOnce({ wallet: "w", solBalance: 0, tokens: [{ mint: BASE, amount: 30, decimals: 6, usd: null }] }); // after #2: settled
+  const swapSpy = vi.spyOn(swapMod, "swapToken").mockResolvedValue({ success: true, amountOut: 1.9 } as any);
+  const sleep = vi.fn(async () => {});
+  const out = await claimFees(ctx, {
+    positionAddress: POS,
+    poolAddress: POOL,
+    baseMint: BASE,
+    minSwapSol: 0.01,
+    settle: { delayMs: 0, sleep },
+  });
+  expect(out.autoSwapped).toBe(true);
+  expect(swapSpy).toHaveBeenCalledTimes(1);
+  expect(swapSpy.mock.calls[0][1].amount).toBe(20); // freed delta seen only after the poll settles
+  expect(sleep).toHaveBeenCalled();
+  getBal.mockRestore();
+  swapSpy.mockRestore();
+});
+
 test("freed value < minSwapSol: skips swap, claim still succeeds", async () => {
   const ctx = ctxWith(poolMock(), { dryRun: false, sendTx: vi.fn(async () => "SIG") });
   const getBal = balPair(10, 10.05); // freed 0.05 base * 0.1 = 0.005 SOL < 0.01
