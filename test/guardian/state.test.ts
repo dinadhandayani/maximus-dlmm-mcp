@@ -7,7 +7,7 @@ function posRow(over: Partial<PositionRow> = {}): PositionRow {
   return {
     id: "pos1", pool: "PoolA", base_mint: "MintX", quote_mint: "So111", status: "open",
     strategy: "spot", bin_lower: 90, bin_upper: 110, deploy_amount_sol: 1, deploy_params: "{}",
-    peak_pnl_pct: 0, deployed_at: 0, closed_at: null, ...over,
+    peak_pnl_pct: 0, claimed_fees_sol: 0, deployed_at: 0, closed_at: null, ...over,
   };
 }
 

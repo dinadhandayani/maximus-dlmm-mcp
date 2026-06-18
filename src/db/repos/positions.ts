@@ -43,6 +43,12 @@ export function updatePeakPnl(db: Database, id: string, pnlPct: number): void {
   ).run(pnlPct, id);
 }
 
+export function incrementClaimedFees(db: Database, id: string, sol: number): void {
+  db.prepare(
+    "UPDATE positions SET claimed_fees_sol = claimed_fees_sol + ? WHERE id = ?",
+  ).run(sol, id);
+}
+
 export function closePosition(db: Database, id: string, closedAt: number): void {
   db.prepare(
     "UPDATE positions SET status = 'closed', closed_at = ? WHERE id = ?",
