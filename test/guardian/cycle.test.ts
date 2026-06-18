@@ -96,3 +96,31 @@ test("managed flip position routes to the flip path (not evaluateRules)", async 
   expect(getPosition(db, "flip1")?.status).toBe("closed");
   expect(d.deployPosition).toHaveBeenCalled();
 });
+
+test("threads Meteora realized history into a real position's PnL", async () => {
+  const ctx = makeTestContext({ dryRun: false });
+  const getDepositHistory = vi.fn(async () => ({ pos1: { depositsSol: 1, withdrawalsSol: 0, claimedFeesSol: 0.5 } }));
+  const d = deps({
+    getOnChainPositions: vi.fn(async () => [oc({ currentValueSol: 1, quoteAmount: 1, baseAmount: 0, unclaimedFeeQuote: 0 })]),
+    getDepositHistory,
+  });
+  await runGuardianCycle(ctx, db, createMutex(), d, 60_000);
+  expect(getDepositHistory).toHaveBeenCalledTimes(1);
+  // pnl = (1 + 0 + 0 + 0.5 - 1)/1*100 = 50
+  expect(latestSnapshot(db, "pos1")?.pnl_pct).toBeCloseTo(50, 6);
+});
+
+test("excludes paper- positions from the deposit fetch (self path)", async () => {
+  const ctx = makeTestContext({ dryRun: false });
+  db.prepare("DELETE FROM positions WHERE id = 'pos1'").run();
+  insertPosition(db, { id: "paper-abc", pool: "PoolA", base_mint: "MintX", quote_mint: "So111", strategy: "spot", bin_lower: 90, bin_upper: 110, deploy_amount_sol: 1, deploy_params: { strategy: "spot" }, deployed_at: 0 });
+  const getDepositHistory = vi.fn(async () => ({}));
+  const d = deps({
+    getOnChainPositions: vi.fn(async () => [oc({ position: "paper-abc", currentValueSol: 1.2, quoteAmount: 1.2, baseAmount: 0, unclaimedFeeQuote: 0 })]),
+    getDepositHistory,
+  });
+  await runGuardianCycle(ctx, db, createMutex(), d, 60_000);
+  expect(getDepositHistory).not.toHaveBeenCalled();
+  // self path: (1.2 + 0 + 0 - 1)/1*100 = 20
+  expect(latestSnapshot(db, "paper-abc")?.pnl_pct).toBeCloseTo(20, 6);
+});

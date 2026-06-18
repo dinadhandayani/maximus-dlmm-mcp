@@ -1,13 +1,13 @@
-import { expect, test } from "vitest";
-import { derivePositionState, minutesOutOfRangeFromSnapshots } from "../../src/guardian/state.js";
+import { expect, test, describe } from "vitest";
+import { derivePositionState, minutesOutOfRangeFromSnapshots, impliedPriceSol, unclaimedFeeSol } from "../../src/guardian/state.js";
 import type { PositionRow, SnapshotRow } from "../../src/db/types.js";
-import type { OnChainPosition } from "../../src/chain/types.js";
+import type { OnChainPosition, MeteoraPnlEntry } from "../../src/chain/types.js";
 
 function posRow(over: Partial<PositionRow> = {}): PositionRow {
   return {
     id: "pos1", pool: "PoolA", base_mint: "MintX", quote_mint: "So111", status: "open",
     strategy: "spot", bin_lower: 90, bin_upper: 110, deploy_amount_sol: 1, deploy_params: "{}",
-    peak_pnl_pct: 0, deployed_at: 0, closed_at: null, ...over,
+    peak_pnl_pct: 0, claimed_fees_sol: 0, deployed_at: 0, closed_at: null, ...over,
   };
 }
 
@@ -67,4 +67,39 @@ test("skipOor is true when deploy_params.side is token", () => {
 test("skipOor is false for a normal SOL-side position", () => {
   const p = posRow({ deploy_params: JSON.stringify({ side: "sol" }) });
   expect(derivePositionState(p, onchain(), 0.1, [], 0).skipOor).toBe(false);
+});
+
+describe("realized PnL", () => {
+  const realized = (o: Partial<MeteoraPnlEntry>): MeteoraPnlEntry => ({
+    depositsSol: 0, withdrawalsSol: 0, claimedFeesSol: 0, ...o,
+  });
+
+  test("API path: pnl = value + unclaimed + withdraw + claimed - deposits, over deposits", () => {
+    const oc = onchain({ currentValueSol: 1.0, quoteAmount: 1.0, baseAmount: 0, unclaimedFeeQuote: 0.05 });
+    const r = realized({ depositsSol: 1.0, withdrawalsSol: 0, claimedFeesSol: 0.2 });
+    // (1.0 + 0.05 + 0 + 0.2 - 1.0) / 1.0 * 100 = 25
+    const s = derivePositionState(posRow({ deploy_amount_sol: 1, claimed_fees_sol: 0 }), oc, 0.1, [], 0, r);
+    expect(s.pnlPct).toBeCloseTo(25, 6);
+  });
+
+  test("self path (realized null): folds claimed_fees_sol so a claim does not drop PnL", () => {
+    // After claiming 0.2 SOL of fees: unclaimed drops to 0, claimed_fees_sol = 0.2.
+    const oc = onchain({ currentValueSol: 1.0, quoteAmount: 1.0, baseAmount: 0, unclaimedFeeQuote: 0 });
+    const s = derivePositionState(posRow({ deploy_amount_sol: 1, claimed_fees_sol: 0.2 }), oc, 0.1, [], 0, null);
+    // (1.0 + 0 + 0.2 - 1.0) / 1.0 * 100 = 20
+    expect(s.pnlPct).toBeCloseTo(20, 6);
+  });
+
+  test("deposits<=0 falls back to the self path", () => {
+    const oc = onchain({ currentValueSol: 1.1, quoteAmount: 1.1, baseAmount: 0, unclaimedFeeQuote: 0 });
+    const r = realized({ depositsSol: 0, claimedFeesSol: 99 }); // bogus API data, deposits missing
+    const s = derivePositionState(posRow({ deploy_amount_sol: 1, claimed_fees_sol: 0 }), oc, 0.1, [], 0, r);
+    expect(s.pnlPct).toBeCloseTo(10, 6); // (1.1 - 1)/1*100, ignores the bogus claimed
+  });
+
+  test("unclaimedFeeSol values base fees via implied price", () => {
+    const oc = onchain({ currentValueSol: 2.0, quoteAmount: 1.0, baseAmount: 10, unclaimedFeeBase: 2, unclaimedFeeQuote: 0.1 });
+    expect(impliedPriceSol(oc)).toBeCloseTo(0.1, 9); // (2.0 - 1.0)/10
+    expect(unclaimedFeeSol(oc)).toBeCloseTo(0.1 + 2 * 0.1, 9); // 0.3
+  });
 });

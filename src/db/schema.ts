@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS positions (
   deploy_amount_sol REAL NOT NULL,
   deploy_params TEXT NOT NULL DEFAULT '{}',
   peak_pnl_pct REAL NOT NULL DEFAULT 0,
+  claimed_fees_sol REAL NOT NULL DEFAULT 0,
   deployed_at INTEGER NOT NULL,
   closed_at INTEGER
 );
@@ -88,4 +89,14 @@ CREATE TABLE IF NOT EXISTS watchlist (
 
 export function applySchema(db: Database): void {
   db.exec(SCHEMA_SQL);
+  migratePositionsClaimedFees(db);
+}
+
+/** Add claimed_fees_sol to positions tables created before this column existed.
+ *  Idempotent: only ALTERs when the column is absent. */
+function migratePositionsClaimedFees(db: Database): void {
+  const cols = db.prepare("PRAGMA table_info(positions)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "claimed_fees_sol")) {
+    db.exec("ALTER TABLE positions ADD COLUMN claimed_fees_sol REAL NOT NULL DEFAULT 0");
+  }
 }

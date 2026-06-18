@@ -13,6 +13,7 @@ export interface PositionRow {
   deploy_amount_sol: number;
   deploy_params: string; // JSON
   peak_pnl_pct: number;
+  claimed_fees_sol: number;
   deployed_at: number;
   closed_at: number | null;
 }

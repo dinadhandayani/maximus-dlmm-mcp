@@ -144,3 +144,10 @@ export interface OnChainPosition {
   unclaimedFeeQuote: number;
   currentValueSol: number; // quoteAmount + baseAmount * activeBinPriceInSol
 }
+
+/** Per-position all-time history from the Meteora /pnl API, SOL-denominated. */
+export interface MeteoraPnlEntry {
+  depositsSol: number;
+  withdrawalsSol: number;
+  claimedFeesSol: number;
+}

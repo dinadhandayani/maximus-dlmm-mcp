@@ -9,6 +9,8 @@ import { evaluateRules } from "./rules.js";
 import { derivePositionState } from "./state.js";
 import { executeDecision } from "./executor.js";
 import { runFlipPosition } from "./flip.js";
+import { PAPER_PREFIX } from "./paper.js";
+import type { MeteoraPnlEntry } from "../chain/types.js";
 
 const SNAPSHOT_LOOKBACK = 240;
 
@@ -52,6 +54,33 @@ export async function runGuardianCycle(
   }
   const byId = new Map(onChain.map((p) => [p.position, p]));
 
+  // Batch-fetch Meteora deposit/withdraw/claimed-fee history per pool for REAL
+  // positions only (paper-* have no on-chain history). Failure → null → each
+  // position falls back to its self-recorded cost basis (fail-safe).
+  const realizedById = new Map<string, MeteoraPnlEntry | null>();
+  if (deps.getDepositHistory) {
+    const ttlMs = (cfg.depositCacheTtlSec ?? 300) * 1000;
+    const realByPool = new Map<string, string[]>();
+    for (const position of open) {
+      if (position.id.startsWith(PAPER_PREFIX)) continue;
+      const list = realByPool.get(position.pool) ?? [];
+      list.push(position.id);
+      realByPool.set(position.pool, list);
+    }
+    await Promise.all(
+      [...realByPool.entries()].map(async ([pool, addrs]) => {
+        try {
+          const data = await deps.getDepositHistory!(ctx, {
+            pool, positionAddrs: addrs, wallet: ctx.walletAddress, ttlMs, now,
+          });
+          for (const addr of addrs) realizedById.set(addr, data[addr] ?? null);
+        } catch {
+          for (const addr of addrs) realizedById.set(addr, null);
+        }
+      }),
+    );
+  }
+
   for (const position of open) {
     const oc = byId.get(position.id);
     if (!oc) continue;
@@ -68,7 +97,7 @@ export async function runGuardianCycle(
     }
 
     const snaps = recentSnapshots(db, position.id, SNAPSHOT_LOOKBACK);
-    const state = derivePositionState(position, oc, feePerTvl24h, snaps, now);
+    const state = derivePositionState(position, oc, feePerTvl24h, snaps, now, realizedById.get(position.id) ?? null);
 
     insertSnapshot(db, {
       position_id: position.id, ts: now, pnl_pct: state.pnlPct, active_bin: oc.activeBin,
