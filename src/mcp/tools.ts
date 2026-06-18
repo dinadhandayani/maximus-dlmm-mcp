@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { Database } from "better-sqlite3";
 import type { ChainContext } from "../chain/context.js";
 import { SOL_MINT, persistsState } from "../chain/context.js";
-import { paperId } from "../guardian/paper.js";
+import { paperId, PAPER_PREFIX } from "../guardian/paper.js";
+import { unclaimedFeeSol } from "../guardian/state.js";
 import type { Mutex } from "../guardian/mutex.js";
 import { getWalletBalances } from "../chain/balances.js";
 import { getActiveBin } from "../chain/activeBin.js";
@@ -14,7 +15,7 @@ import { claimFees } from "../chain/claim.js";
 import { swapToken } from "../chain/swap.js";
 import { screenPools } from "../screening/screen.js";
 import { getTokenInfo, getTokenNarrative } from "../screening/token.js";
-import { listOpenPositions, getPosition, insertPosition, closePosition as dbClosePosition } from "../db/repos/positions.js";
+import { listOpenPositions, getPosition, insertPosition, closePosition as dbClosePosition, incrementClaimedFees } from "../db/repos/positions.js";
 import { recordDeploy } from "../db/repos/poolMemory.js";
 import { appendDecision, recentDecisions } from "../db/repos/decisions.js";
 import { getConfig, setConfig, DEFAULT_CONFIG, type RuntimeConfig } from "../db/repos/config.js";
@@ -470,14 +471,42 @@ export function buildTools(): Record<string, ToolDef> {
       handler: (t, a) =>
         t.mutex.runExclusive(async () => {
           const now = Date.now();
-          const row = getPosition(t.db, a.positionAddress as string);
+          const posId = a.positionAddress as string;
+          const row = getPosition(t.db, posId);
           const pool = (a.poolAddress as string) ?? row?.pool;
           if (!pool) return { success: false, error: "unknown pool; pass poolAddress" };
-          const res = await claimFees(t.ctx, { positionAddress: a.positionAddress as string, poolAddress: pool });
+
+          // Value the unclaimed fees BEFORE claiming, so the self-record fallback
+          // can fold them and a claim never fabricates a loss. Real positions
+          // only (paper has no on-chain fee state; pure dry-run records nothing).
+          let claimDelta = 0;
+          if (persistsState(t.ctx) && !posId.startsWith(PAPER_PREFIX)) {
+            try {
+              const ocs = await getOnChainPositions(t.ctx, {
+                priceResolver: async () => {
+                  try {
+                    const bin = await getActiveBin(t.ctx, pool);
+                    return bin.price > 0 ? bin.price : 0;
+                  } catch {
+                    return 0;
+                  }
+                },
+              });
+              const oc = ocs.find((p) => p.position === posId);
+              if (oc) claimDelta = unclaimedFeeSol(oc);
+            } catch {
+              claimDelta = 0;
+            }
+          }
+
+          const res = await claimFees(t.ctx, { positionAddress: posId, poolAddress: pool });
           appendDecision(t.db, {
-            ts: now, actor: "harness", action: "claim_fees", pool, position_id: a.positionAddress as string,
+            ts: now, actor: "harness", action: "claim_fees", pool, position_id: posId,
             summary: res.success ? "claimed" : "claim failed", reason: "", metrics: { dryRun: t.ctx.dryRun, success: res.success },
           });
+          if (res.success && res.claimed !== false && persistsState(t.ctx) && claimDelta > 0) {
+            incrementClaimedFees(t.db, posId, claimDelta);
+          }
           return res;
         }),
     },

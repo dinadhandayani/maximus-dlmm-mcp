@@ -385,6 +385,54 @@ test("deploy_token_side deploys token-only (amountSol 0) and records a token pos
   expect(recentDecisions(db, 5)[0].action).toBe("deploy_token_side");
 });
 
+test("claim_fees records the pre-claim unclaimed delta into claimed_fees_sol (live)", async () => {
+  const { insertPosition } = await import("../../src/db/repos/positions.js");
+  // Use valid base58 addresses so PublicKey() calls in chain helpers don't throw.
+  const POOL = "9zVTizXqYsvW5krytQgeMhDyGNb7KnMW9kDF7ooS2ndC";
+  const POS  = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+  insertPosition(db, { id: POS, pool: POOL, base_mint: "MintX", quote_mint: "So111", strategy: "spot", bin_lower: 0, bin_upper: 10, deploy_amount_sol: 1, deploy_params: {}, deployed_at: 0 });
+
+  const positionData = {
+    totalXAmount: { toString: () => String(10 * 1e9) },  // baseAmount 10 (decX 9)
+    totalYAmount: { toString: () => String(1 * 1e9) },   // quoteAmount 1
+    feeX: { toString: () => String(2 * 1e9) },           // unclaimedFeeBase 2
+    feeY: { toString: () => String(0.1 * 1e9) },         // unclaimedFeeQuote 0.1
+    lowerBinId: 0, upperBinId: 10,
+  };
+  const info = {
+    tokenX: { mint: { decimals: 9, address: { toString: () => "MintX" } } },
+    tokenY: { mint: { decimals: 9 } },
+    lbPair: { activeId: 5 },
+    lbPairPositionsData: [{ publicKey: { toString: () => POS }, positionData }],
+  };
+  const poolMock = {
+    getActiveBin: async () => ({ binId: 5, price: { toString: () => "0.1" } }),
+    fromPricePerLamport: (n: number) => n,
+    getPosition: async () => ({}),
+    claimSwapFee: async () => ["tx1"],
+  };
+  const sdk = {
+    DLMM: {
+      create: async () => poolMock,
+      getAllLbPairPositionsByUser: async () => new Map([[POOL, info]]),
+    },
+  } as any;
+  const ctx = makeTestContext({ dryRun: false, sdk, connection: {} as any, sendTx: vi.fn(async () => "SIG") });
+
+  await tools.claim_fees.handler(tc(ctx), { positionAddress: POS, poolAddress: POOL });
+
+  // priceInSol = 0.1; unclaimedFeeSol = 0.1 + 2 * ((2 - 1)/10... ) -> 0.1 + 2*0.1 = 0.3
+  expect(getPosition(db, POS)!.claimed_fees_sol).toBeCloseTo(0.3, 6);
+});
+
+test("claim_fees records nothing in pure dry-run", async () => {
+  const { insertPosition } = await import("../../src/db/repos/positions.js");
+  insertPosition(db, { id: "pos2", pool: "PoolA", base_mint: "MintX", quote_mint: "So111", strategy: "spot", bin_lower: 0, bin_upper: 10, deploy_amount_sol: 1, deploy_params: {}, deployed_at: 0 });
+  const ctx = makeTestContext({ dryRun: true });
+  await tools.claim_fees.handler(tc(ctx), { positionAddress: "pos2", poolAddress: "PoolA" });
+  expect(getPosition(db, "pos2")!.claimed_fees_sol).toBe(0);
+});
+
 test("deploy_flip deploys a SOL bid-leg tagged managed", async () => {
   const initSpy = vi.fn(async () => ({}));
   const sdk = {
