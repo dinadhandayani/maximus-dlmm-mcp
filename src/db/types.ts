@@ -60,7 +60,7 @@ export interface WatchlistRow {
   token: string;
   base_mint: string;
   reason: string;
-  trigger_vol24h_usd: number;
+  trigger_vol_usd: number;
   note: string;
   added_at: number;
   last_checked_at: number | null;

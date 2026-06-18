@@ -13,27 +13,27 @@ export interface WatchInput {
   token?: string;
   baseMint?: string;
   reason?: string;
-  triggerVol24hUsd?: number;
+  triggerVolUsd?: number;
   note?: string;
 }
 
 /** Upsert. On conflict the original `added_at` is preserved (not in UPDATE set). */
 export function watchAdd(db: Database, item: WatchInput, ts: number): void {
   db.prepare(
-    `INSERT INTO watchlist (pool, token, base_mint, reason, trigger_vol24h_usd, note, added_at)
+    `INSERT INTO watchlist (pool, token, base_mint, reason, trigger_vol_usd, note, added_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(pool) DO UPDATE SET
        token = excluded.token,
        base_mint = excluded.base_mint,
        reason = excluded.reason,
-       trigger_vol24h_usd = excluded.trigger_vol24h_usd,
+       trigger_vol_usd = excluded.trigger_vol_usd,
        note = excluded.note`,
   ).run(
     item.pool,
     item.token ?? "",
     item.baseMint ?? "",
     item.reason ?? "",
-    item.triggerVol24hUsd ?? 0,
+    item.triggerVolUsd ?? 0,
     item.note ?? "",
     ts,
   );

@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS watchlist (
   token TEXT NOT NULL DEFAULT '',
   base_mint TEXT NOT NULL DEFAULT '',
   reason TEXT NOT NULL DEFAULT '',
-  trigger_vol24h_usd REAL NOT NULL DEFAULT 0,
+  trigger_vol_usd REAL NOT NULL DEFAULT 0,
   note TEXT NOT NULL DEFAULT '',
   added_at INTEGER NOT NULL,
   last_checked_at INTEGER
@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS watchlist (
 export function applySchema(db: Database): void {
   db.exec(SCHEMA_SQL);
   migratePositionsClaimedFees(db);
+  migrateWatchlistTriggerColumn(db);
 }
 
 /** Add claimed_fees_sol to positions tables created before this column existed.
@@ -98,5 +99,16 @@ function migratePositionsClaimedFees(db: Database): void {
   const cols = db.prepare("PRAGMA table_info(positions)").all() as { name: string }[];
   if (!cols.some((c) => c.name === "claimed_fees_sol")) {
     db.exec("ALTER TABLE positions ADD COLUMN claimed_fees_sol REAL NOT NULL DEFAULT 0");
+  }
+}
+
+/** Rename watchlist.trigger_vol24h_usd → trigger_vol_usd on DBs created before the
+ *  window-agnostic name. Idempotent: only renames when the old column is present
+ *  and the new one is absent. */
+function migrateWatchlistTriggerColumn(db: Database): void {
+  const cols = db.prepare("PRAGMA table_info(watchlist)").all() as { name: string }[];
+  const names = cols.map((c) => c.name);
+  if (names.includes("trigger_vol24h_usd") && !names.includes("trigger_vol_usd")) {
+    db.exec("ALTER TABLE watchlist RENAME COLUMN trigger_vol24h_usd TO trigger_vol_usd");
   }
 }

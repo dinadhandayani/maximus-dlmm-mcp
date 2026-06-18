@@ -59,3 +59,10 @@ test("trailingMinExitPct defaults to 0", () => {
   seedDefaults(db);
   expect(getConfig(db).trailingMinExitPct).toBe(0);
 });
+
+test("minEntryVol1hUsd and triggerTimeframe defaults", () => {
+  seedDefaults(db);
+  const c = getConfig(db);
+  expect(c.minEntryVol1hUsd).toBe(5000);
+  expect(c.triggerTimeframe).toBe("1h");
+});

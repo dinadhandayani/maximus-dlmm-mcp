@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { getPoolFeePerTvl24h, getPoolMetrics24h } from "../../src/screening/feeMetrics.js";
+import { getPoolFeePerTvl24h, getPoolMetrics24h, getPoolVolume } from "../../src/screening/feeMetrics.js";
 import { makeTestContext } from "../helpers/chain.js";
 
 function jsonResponse(body: unknown, ok = true): Response {
@@ -35,4 +35,26 @@ test("getPoolMetrics24h falls back to active_tvl and returns null on missing fie
   expect(await getPoolMetrics24h(alt, "PoolA")).toEqual({ vol24hUsd: 5_000, tvlUsd: 12_000, feePerDayUsd: 1_200 });
   const bad = makeTestContext({ fetchImpl: (vi.fn(async () => jsonResponse({ data: [{ tvl: 30_000, volume: 80_000 }] })) as unknown as typeof fetch) });
   expect(await getPoolMetrics24h(bad, "PoolA")).toBeNull();
+});
+
+test("getPoolVolume returns row.volume for the requested timeframe", async () => {
+  const captured: string[] = [];
+  const fetchImpl = (async (url: unknown) => {
+    captured.push(String(url));
+    return { ok: true, status: 200, json: async () => ({ data: [{ volume: 12_345 }] }) } as unknown as Response;
+  }) as unknown as typeof fetch;
+  const ctx = { fetchImpl } as unknown as import("../../src/chain/context.js").ChainContext;
+  expect(await getPoolVolume(ctx, "PoolA", "1h")).toBe(12_345);
+  expect(captured[0]).toContain("timeframe=1h");
+  expect(decodeURIComponent(captured[0])).toContain("pool_address=PoolA");
+});
+
+test("getPoolVolume is null on non-OK, missing, or non-finite volume", async () => {
+  function fetchCtx(body: unknown, ok = true) {
+    const fetchImpl = (async () => ({ ok, status: ok ? 200 : 500, json: async () => body }) as unknown as Response) as unknown as typeof fetch;
+    return { fetchImpl } as unknown as import("../../src/chain/context.js").ChainContext;
+  }
+  expect(await getPoolVolume(fetchCtx({ data: [{ volume: 1 }] }, false), "PoolA", "1h")).toBeNull();
+  expect(await getPoolVolume(fetchCtx({ data: [] }), "PoolA", "1h")).toBeNull();
+  expect(await getPoolVolume(fetchCtx({ data: [{ volume: "x" }] }), "PoolA", "1h")).toBeNull();
 });
