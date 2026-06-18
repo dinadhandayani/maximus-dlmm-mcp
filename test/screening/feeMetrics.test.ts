@@ -46,7 +46,7 @@ test("getPoolVolume returns row.volume for the requested timeframe", async () =>
   const ctx = { fetchImpl } as unknown as import("../../src/chain/context.js").ChainContext;
   expect(await getPoolVolume(ctx, "PoolA", "1h")).toBe(12_345);
   expect(captured[0]).toContain("timeframe=1h");
-  expect(captured[0]).toContain("pool_address=PoolA");
+  expect(decodeURIComponent(captured[0])).toContain("pool_address=PoolA");
 });
 
 test("getPoolVolume is null on non-OK, missing, or non-finite volume", async () => {

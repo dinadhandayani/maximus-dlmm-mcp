@@ -73,9 +73,13 @@ export async function getPoolVolume(
   poolAddress: string,
   timeframe: string,
 ): Promise<number | null> {
-  const queryString = `page_size=1&timeframe=${encodeURIComponent(timeframe)}&filter_by=pool_address=${poolAddress}`;
+  const params = new URLSearchParams({
+    page_size: "1",
+    timeframe,
+    filter_by: `pool_address=${poolAddress}`,
+  });
   try {
-    const res = await ctx.fetchImpl(`${POOL_DISCOVERY_BASE}/pools?${queryString}`);
+    const res = await ctx.fetchImpl(`${POOL_DISCOVERY_BASE}/pools?${params.toString()}`);
     if (!res.ok) return null;
     const body = (await res.json()) as { data?: Array<{ volume?: number }> };
     const vol = body.data?.[0]?.volume;
