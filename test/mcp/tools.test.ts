@@ -251,6 +251,12 @@ test("update_config rejects an invalid sizingMode value", async () => {
   expect(getConfig(db).sizingMode).toBe("flat"); // unchanged
 });
 
+test("update_config rejects a non-numeric depositCacheTtlSec (anti-poison)", async () => {
+  const ctx = makeTestContext();
+  const r = (await tools.update_config.handler(tc(ctx), { key: "depositCacheTtlSec", value: "abc" })) as { success: boolean };
+  expect(r.success).toBe(false);
+});
+
 test("deploy_position refuses an oversized deploy (sizing guard), no chain call", async () => {
   const created = vi.fn();
   const ctx = makeTestContext({

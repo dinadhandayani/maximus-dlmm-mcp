@@ -28,6 +28,8 @@ export interface RuntimeConfig {
   // ── entry economics gate (advisory; see strategy/entry.ts + check_entry tool) ──
   minEntryVol24hUsd: number;    // pool 24h volume floor (dead-pool kill)
   minEntryDailyYieldPct: number; // size-diluted daily fee-yield hurdle
+  // ── Meteora /pnl deposit-history cache ──
+  depositCacheTtlSec: number;   // Meteora /pnl deposit-history cache TTL (seconds)
 }
 
 export const DEFAULT_CONFIG: RuntimeConfig = {
@@ -54,6 +56,7 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   maxFlips: 6,
   minEntryVol24hUsd: 50_000,
   minEntryDailyYieldPct: 1.0,
+  depositCacheTtlSec: 300,
 };
 
 export function seedDefaults(db: Database): void {

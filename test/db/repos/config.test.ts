@@ -49,3 +49,8 @@ test("maxFlips default seeds", () => {
   seedDefaults(db);
   expect(getConfig(db).maxFlips).toBe(6);
 });
+
+test("depositCacheTtlSec defaults to 300", () => {
+  seedDefaults(db);
+  expect(getConfig(db).depositCacheTtlSec).toBe(300);
+});
