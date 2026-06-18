@@ -467,7 +467,7 @@ export function buildTools(): Record<string, ToolDef> {
     },
     claim_fees: {
       description: "Claim accrued fees for a position.",
-      inputSchema: { positionAddress: z.string(), poolAddress: z.string().optional() },
+      inputSchema: { positionAddress: z.string(), poolAddress: z.string().optional(), skipSwap: z.boolean().optional() },
       handler: (t, a) =>
         t.mutex.runExclusive(async () => {
           const now = Date.now();
@@ -499,10 +499,18 @@ export function buildTools(): Record<string, ToolDef> {
             }
           }
 
-          const res = await claimFees(t.ctx, { positionAddress: posId, poolAddress: pool });
+          const cfg = getConfig(t.db);
+          const res = await claimFees(t.ctx, {
+            positionAddress: posId,
+            poolAddress: pool,
+            baseMint: row?.base_mint,
+            skipSwap: a.skipSwap as boolean | undefined,
+            minSwapSol: cfg.minSwapSol,
+          });
           appendDecision(t.db, {
             ts: now, actor: "harness", action: "claim_fees", pool, position_id: posId,
-            summary: res.success ? "claimed" : "claim failed", reason: "", metrics: { dryRun: t.ctx.dryRun, success: res.success },
+            summary: res.success ? "claimed" : "claim failed", reason: "",
+            metrics: { dryRun: t.ctx.dryRun, success: res.success, autoSwapped: res.autoSwapped ?? false, solReceived: res.solReceived ?? 0 },
           });
           if (res.success && res.claimed !== false && persistsState(t.ctx) && claimDelta > 0) {
             incrementClaimedFees(t.db, posId, claimDelta);

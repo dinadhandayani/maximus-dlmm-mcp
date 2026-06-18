@@ -15,6 +15,7 @@ export interface RuntimeConfig {
   lowYieldCooldownMs: number;
   repeatOorCooldownMs: number;
   guardianIntervalMs: number;
+  minSwapSol: number;           // min SOL value of a claimed base fee before auto-swapping it (dust guard)
   // ── sizing framework ──
   sizingMode: SizingMode;       // flat per-position size, or compound (grow with bankroll)
   baseSizeSol: number;          // flat per-position SOL
@@ -48,6 +49,7 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   lowYieldCooldownMs: 4 * 60 * 60 * 1000,
   repeatOorCooldownMs: 12 * 60 * 60 * 1000,
   guardianIntervalMs: 90 * 1000,
+  minSwapSol: 0.01,
   sizingMode: "flat",
   baseSizeSol: 1,
   compoundFraction: 0.1,
