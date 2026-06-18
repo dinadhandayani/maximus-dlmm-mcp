@@ -88,7 +88,7 @@ position is a fee claim — tracked as `claimed_fees_sol`.
   extracted from `allTimeDeposits.total.sol`, `allTimeWithdrawals.total.sol`,
   `allTimeFees.total.sol`.
 - URL: `https://dlmm.datapi.meteora.ag/positions/{pool}/pnl?user={wallet}&status=open&pageSize=100&page=1`.
-- Uses `ctx.fetch` (injectable — tests mock, no network).
+- Uses `ctx.fetchImpl` (injectable — tests mock, no network).
 - Any non-OK response or throw → `{}` (fail-safe; caller falls back to self-record).
 - Response positions keyed by `positionAddress || address || position`.
 
@@ -99,9 +99,14 @@ Encapsulated behind a new `GuardianDeps.getDepositHistory(ctx, { pool, positionA
 - Per-pool cache entry: `{ at, byPosition, sigByPosition }`.
 - Refetch when **either** the TTL lapses (`depositCacheTtlSec`, default 300) **or**
   any position's latest signature changed (`ctx.connection.getSignaturesForAddress(addr, {limit:1})`).
-- The cache **object** is created once in the `daemon.ts` composition root and
-  passed into the guardian, so it persists across cycles yet stays injectable and
-  deterministic for tests (a stub `getDepositHistory` bypasses it entirely).
+- The cache lives in a closure inside `realGuardianDeps()`, which `daemon.ts`
+  calls once and reuses across every cycle — so it persists between ticks yet stays
+  injectable and deterministic for tests (a stub `getDepositHistory`, or omitting
+  it entirely since the deps method is optional, bypasses the cache). `daemon.ts`
+  itself needs no change.
+- The method is **optional** on `GuardianDeps` (`getDepositHistory?`), so existing
+  test fakes that omit it still compile; the cycle guards on its presence and
+  `derivePositionState` defaults `realized` to `null`.
 
 ### 3. Self-record: claimed-fee tracking
 
@@ -111,11 +116,16 @@ Encapsulated behind a new `GuardianDeps.getDepositHistory(ctx, { pool, positionA
   guarded by a column-exists check).
 - `incrementClaimedFees(db, id, sol)` in `src/db/repos/positions.ts`; insert sets
   the column to 0 by default.
-- The claim **delta** is recorded on **both** claim paths — the guardian executor
-  claim branch and the MCP `claim_fees` tool — computed **before** the claim from
-  the live unclaimed fees: `delta = unclaimedFeeQuote + unclaimedFeeBase * price`.
-  Gated by `persistsState(ctx)` so PAPER also accrues it; pure dry-run records
-  nothing.
+- The claim **delta** is recorded in the MCP `claim_fees` tool only. The guardian
+  rule engine has no standalone CLAIM action (only STAY/CLOSE/REBALANCE), and a
+  CLOSE removes the position from the open set, so the sole mid-life realized event
+  on an open position is a harness-driven `claim_fees`. The delta is computed
+  **before** the claim from the live on-chain unclaimed fees:
+  `delta = unclaimedFeeQuote + unclaimedFeeBase * impliedPriceSol`. Recorded only
+  when the claim succeeds, `persistsState(ctx)` is true, and the id is not a
+  `paper-*` position (paper value is owned by the simulator, which has no on-chain
+  fee state to read). Real-position accuracy is primarily carried by the API path's
+  `claimedSol`; `claimed_fees_sol` is the live-mode fallback when the API is down.
 
 ### 4. `derivePositionState` (`src/guardian/state.ts`)
 
@@ -188,10 +198,9 @@ All tests inject `ChainContext` / `GuardianDeps` mocks — no network, no signin
 - `src/guardian/state.ts` — `realized` param + dual formula
 - `src/guardian/deps.ts` — `getDepositHistory` + cache impl
 - `src/guardian/cycle.ts` — batch fetch + thread realized
-- `src/guardian/executor.ts` — record claimed-fee delta on claim
 - `src/mcp/tools.ts` — record claimed-fee delta in `claim_fees`; validate `depositCacheTtlSec`
-- `src/db/repos/config.ts` — `depositCacheTtlSec` default
-- `src/daemon.ts` — create + wire the deposit-history cache
+- `src/db/repos/config.ts` — `depositCacheTtlSec` interface field + default
+- `src/guardian/deps.ts` — `getDepositHistory` (cache lives here; `daemon.ts` unchanged)
 
 ## Out of scope (YAGNI)
 
