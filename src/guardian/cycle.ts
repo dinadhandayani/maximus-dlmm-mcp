@@ -5,6 +5,8 @@ import type { GuardianDeps } from "./deps.js";
 import { getConfig } from "../db/repos/config.js";
 import { listOpenPositions, updatePeakPnl } from "../db/repos/positions.js";
 import { insertSnapshot, recentSnapshots } from "../db/repos/snapshots.js";
+import { pruneStaleWatch } from "../db/repos/watchlist.js";
+import { appendDecision } from "../db/repos/decisions.js";
 import { evaluateRules } from "./rules.js";
 import { derivePositionState } from "./state.js";
 import { executeDecision } from "./executor.js";
@@ -26,6 +28,21 @@ export async function runGuardianCycle(
   now: number,
 ): Promise<void> {
   const cfg = getConfig(db);
+
+  // Watchlist maintenance: auto-remove parked candidates that never deployed
+  // within the TTL. Runs BEFORE the no-position early-return — the watchlist can
+  // hold entries while zero positions are open. Pure DB cleanup, no signing.
+  if (cfg.watchlistTtlHours > 0) {
+    const pruned = pruneStaleWatch(db, now - cfg.watchlistTtlHours * 3_600_000);
+    for (const pool of pruned) {
+      appendDecision(db, {
+        ts: now, actor: "guardian", action: "WATCH_PRUNE", pool, position_id: null,
+        summary: "watchlist auto-removed", reason: `no deploy within ${cfg.watchlistTtlHours}h TTL`,
+        metrics: { ttlHours: cfg.watchlistTtlHours },
+      });
+    }
+  }
+
   const open = listOpenPositions(db);
   if (open.length === 0) return;
 

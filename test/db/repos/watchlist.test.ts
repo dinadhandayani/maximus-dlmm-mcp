@@ -8,6 +8,7 @@ import {
   getWatch,
   listWatch,
   touchWatch,
+  pruneStaleWatch,
 } from "../../../src/db/repos/watchlist.js";
 
 let db: Database;
@@ -56,6 +57,21 @@ test("touchWatch stamps last_checked_at", () => {
   watchAdd(db, { pool: "poolA" }, 1000);
   touchWatch(db, "poolA", 5555);
   expect(getWatch(db, "poolA")?.last_checked_at).toBe(5555);
+});
+
+test("pruneStaleWatch removes only entries older than the cutoff, returns removed pools", () => {
+  watchAdd(db, { pool: "old1" }, 1000);
+  watchAdd(db, { pool: "old2" }, 2000);
+  watchAdd(db, { pool: "fresh" }, 9000);
+  const removed = pruneStaleWatch(db, 5000); // cutoff: added_at < 5000
+  expect(removed.sort()).toEqual(["old1", "old2"]);
+  expect(listWatch(db).map((r) => r.pool)).toEqual(["fresh"]);
+});
+
+test("pruneStaleWatch returns empty and deletes nothing when all fresh", () => {
+  watchAdd(db, { pool: "a" }, 8000);
+  expect(pruneStaleWatch(db, 5000)).toEqual([]);
+  expect(listWatch(db)).toHaveLength(1);
 });
 
 test("migration renames trigger_vol24h_usd to trigger_vol_usd on a pre-existing table", () => {

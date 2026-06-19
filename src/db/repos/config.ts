@@ -37,6 +37,8 @@ export interface RuntimeConfig {
   triggerTimeframe: string;     // Meteora timeframe for the watchlist volume trigger (default "1h")
   // ── Meteora /pnl deposit-history cache ──
   depositCacheTtlSec: number;   // Meteora /pnl deposit-history cache TTL (seconds)
+  // ── watchlist maintenance ──
+  watchlistTtlHours: number;    // auto-remove watchlist entries older than this that never deployed (<=0 disables)
 }
 
 export const DEFAULT_CONFIG: RuntimeConfig = {
@@ -71,6 +73,7 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   minEntryVol1hUsd: 5000,
   triggerTimeframe: "1h",
   depositCacheTtlSec: 300,
+  watchlistTtlHours: 24,
 };
 
 export function seedDefaults(db: Database): void {

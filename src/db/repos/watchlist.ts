@@ -55,3 +55,17 @@ export function listWatch(db: Database): WatchlistRow[] {
 export function touchWatch(db: Database, pool: string, ts: number): void {
   db.prepare("UPDATE watchlist SET last_checked_at = ? WHERE pool = ?").run(ts, pool);
 }
+
+/**
+ * Auto-remove watchlist entries added before `olderThanTs` that never deployed
+ * (a parked candidate that never woke up is dead weight). Returns the removed
+ * pool addresses for audit logging. Pure DB cleanup — no chain effect.
+ */
+export function pruneStaleWatch(db: Database, olderThanTs: number): string[] {
+  const stale = db
+    .prepare("SELECT pool FROM watchlist WHERE added_at < ?")
+    .all(olderThanTs) as { pool: string }[];
+  if (stale.length === 0) return [];
+  db.prepare("DELETE FROM watchlist WHERE added_at < ?").run(olderThanTs);
+  return stale.map((r) => r.pool);
+}
