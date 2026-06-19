@@ -6,8 +6,9 @@ function jsonResponse(body: unknown, ok = true): Response {
   return { ok, status: ok ? 200 : 500, json: async () => body } as unknown as Response;
 }
 
-test("fetches the pool at 24h timeframe and returns fee_active_tvl_ratio", async () => {
-  const fetchImpl = vi.fn(async () => jsonResponse({ data: [{ pool_address: "PoolA", fee_active_tvl_ratio: 0.08 }] })) as unknown as typeof fetch;
+test("fetches the pool at 24h timeframe and normalizes percent → fraction", async () => {
+  // API returns a PERCENT (8.0 = 8%/day); the dep returns the fraction 0.08.
+  const fetchImpl = vi.fn(async () => jsonResponse({ data: [{ pool_address: "PoolA", fee_active_tvl_ratio: 8.0 }] })) as unknown as typeof fetch;
   const ctx = makeTestContext({ fetchImpl });
   const out = await getPoolFeePerTvl24h(ctx, "PoolA");
   expect(out).toBeCloseTo(0.08);

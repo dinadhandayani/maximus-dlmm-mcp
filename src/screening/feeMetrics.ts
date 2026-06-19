@@ -2,9 +2,11 @@ import type { ChainContext } from "../chain/context.js";
 import { POOL_DISCOVERY_BASE } from "./discovery.js";
 
 /**
- * The pool's fee/active-TVL ratio over the trailing 24h (a fraction, 0.05 = 5%).
- * The guardian's LOW_YIELD rule compares this against lowYieldThreshold.
- * Returns null when the pool is not found or the API errors.
+ * The pool's fee/active-TVL ratio over the trailing 24h as a FRACTION
+ * (0.05 = 5%/day). Meteora's `fee_active_tvl_ratio` is a PERCENT (3.02 = 3.02%),
+ * so it is divided by 100 here — the guardian's LOW_YIELD rule compares this
+ * against `lowYieldThreshold`, which is a fraction. Returns null when the pool is
+ * not found or the API errors.
  */
 export async function getPoolFeePerTvl24h(ctx: ChainContext, poolAddress: string): Promise<number | null> {
   const params = new URLSearchParams({
@@ -18,7 +20,7 @@ export async function getPoolFeePerTvl24h(ctx: ChainContext, poolAddress: string
     const body = (await res.json()) as { data?: Array<{ fee_active_tvl_ratio?: number }> };
     const row = body.data?.[0];
     if (!row || typeof row.fee_active_tvl_ratio !== "number") return null;
-    return row.fee_active_tvl_ratio;
+    return row.fee_active_tvl_ratio / 100; // percent → fraction
   } catch {
     return null;
   }

@@ -47,7 +47,7 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   trailingMinExitPct: 0, // never realize a loss via trailing
   oorWaitMinutes: 30,
   settleGraceMinutes: 3,
-  lowYieldThreshold: 0.05,
+  lowYieldThreshold: 0.005,
   lowYieldGraceMinutes: 60,
   rebalanceSlippageBps: 100,
   lowYieldCooldownMs: 4 * 60 * 60 * 1000,
