@@ -14,6 +14,7 @@ import { closePosition } from "../chain/close.js";
 import { claimFees } from "../chain/claim.js";
 import { swapToken } from "../chain/swap.js";
 import { screenPools } from "../screening/screen.js";
+import { buildScreeningContext } from "../screening/context.js";
 import { getTokenInfo, getTokenNarrative } from "../screening/token.js";
 import { listOpenPositions, getPosition, insertPosition, closePosition as dbClosePosition, incrementClaimedFees } from "../db/repos/positions.js";
 import { recordDeploy } from "../db/repos/poolMemory.js";
@@ -63,6 +64,12 @@ export function buildTools(): Record<string, ToolDef> {
       description: "Discover and rank candidate DLMM pools (excludes held/cooldown/blacklisted).",
       inputSchema: { limit: z.number().int().positive().max(50).optional() },
       handler: (t, a) => screenPools(t.ctx, t.db, { limit: a.limit as number | undefined, config: getScreeningConfig(t.db) }),
+    },
+    screening_context: {
+      description:
+        "One-shot screening prefetch bundle for the cron runner: wallet free SOL, sizing + caps, the active entry/guardian gate thresholds, and a compact ranked pool shortlist (verbose priceTrend/score dropped). Replaces the get_wallet_balance + get_sizing + get_config + screen_pools round-trip.",
+      inputSchema: { limit: z.number().int().positive().max(50).optional() },
+      handler: (t, a) => buildScreeningContext(t.ctx, t.db, { limit: a.limit as number | undefined }),
     },
     list_positions: {
       description: "List open positions with current on-chain value and PnL%.",
