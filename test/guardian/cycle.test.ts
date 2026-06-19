@@ -85,16 +85,23 @@ test("dry-run cycle: stop-loss decision logged but position not closed", async (
   expect(getPosition(db, "pos1")?.status).toBe("open"); // dry-run: not mutated
 });
 
-test("managed flip position routes to the flip path (not evaluateRules)", async () => {
+test("fresh deploy with unsettled value (≈0) is NOT stop-lossed (settle grace)", async () => {
   const ctx = makeTestContext({ dryRun: false });
-  insertPosition(db, { id: "flip1", pool: "PoolF", base_mint: "MintF", quote_mint: "So111", strategy: "bid_ask_flip", bin_lower: 90, bin_upper: 110, deploy_amount_sol: 1, deploy_params: { managed: "bid_ask_flip", leg: "sol", flipCount: 0, span: 20, baseMint: "MintF" }, deployed_at: 0 });
-  const d = deps({
-    getOnChainPositions: vi.fn(async () => [{ position: "flip1", pool: "PoolF", baseMint: "MintF", lowerBin: 90, upperBin: 110, activeBin: 80, inRange: false, baseAmount: 100, quoteAmount: 0, unclaimedFeeBase: 0, unclaimedFeeQuote: 0, currentValueSol: 1 }]),
-    getWalletBalances: vi.fn(async () => ({ wallet: "w", solBalance: 0, tokens: [{ mint: "MintF", amount: 100, decimals: 6, usd: null }] })),
-  });
+  // pos1 deployed_at 0; now = 60_000 (1 min) < settleGraceMinutes (3). On-chain
+  // value reads ~0 because the deploy has not settled — naive pnl is -100%.
+  const d = deps({ getOnChainPositions: vi.fn(async () => [oc({ currentValueSol: 0, quoteAmount: 0 })]) });
   await runGuardianCycle(ctx, db, createMutex(), d, 60_000);
-  expect(getPosition(db, "flip1")?.status).toBe("closed");
-  expect(d.deployPosition).toHaveBeenCalled();
+  expect(getPosition(db, "pos1")?.status).toBe("open"); // NOT closed
+  expect(d.closePosition).not.toHaveBeenCalled();
+});
+
+test("after settle grace, a genuinely worthless position IS stop-lossed", async () => {
+  const ctx = makeTestContext({ dryRun: false });
+  // now = 600_000 (10 min) > settleGraceMinutes: value≈0 is a real total loss now.
+  const d = deps({ getOnChainPositions: vi.fn(async () => [oc({ currentValueSol: 0, quoteAmount: 0 })]) });
+  await runGuardianCycle(ctx, db, createMutex(), d, 600_000);
+  expect(getPosition(db, "pos1")?.status).toBe("closed");
+  expect(d.closePosition).toHaveBeenCalledTimes(1);
 });
 
 test("threads Meteora realized history into a real position's PnL", async () => {

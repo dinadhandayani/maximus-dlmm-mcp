@@ -213,9 +213,9 @@ test("close_position infers pool/baseMint from the DB row", async () => {
 test("get_strategies returns the catalog and filters executableOnly", async () => {
   const ctx = makeTestContext();
   const all = (await tools.get_strategies.handler(tc(ctx), {})) as { id: string }[];
-  expect(all.length).toBe(6);
+  expect(all.length).toBe(5);
   const exec = (await tools.get_strategies.handler(tc(ctx), { executableOnly: true })) as { id: string }[];
-  expect(exec.map((s) => s.id).sort()).toEqual(["bid_ask_flip", "retrace_bid_ask", "spot_on_dump", "spot_wide", "tight_range_spot", "token_side"]);
+  expect(exec.map((s) => s.id).sort()).toEqual(["retrace_bid_ask", "spot_on_dump", "spot_wide", "tight_range_spot", "token_side"]);
 });
 
 test("update_config accepts the string sizingMode", async () => {
@@ -470,38 +470,8 @@ test("claim_fees records nothing in pure dry-run", async () => {
   expect(getPosition(db, "pos2")!.claimed_fees_sol).toBe(0);
 });
 
-test("deploy_flip deploys a SOL bid-leg tagged managed", async () => {
-  const initSpy = vi.fn(async () => ({}));
-  const sdk = {
-    DLMM: { create: async () => ({
-      lbPair: { binStep: 100, tokenXMint: { toString: () => "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" }, tokenYMint: { toString: () => "So111" } },
-      getActiveBin: async () => ({ binId: 1000, price: "1" }),
-      fromPricePerLamport: (n: number) => n,
-      initializePositionAndAddLiquidityByStrategy: initSpy,
-      addLiquidityByStrategyChunkable: vi.fn(async () => [{}]),
-      createExtendedEmptyPosition: vi.fn(async () => [{}]),
-    }), getAllLbPairPositionsByUser: async () => new Map() },
-    StrategyType: { Spot: 0, Curve: 1, BidAsk: 2 },
-    getBinIdFromPrice: (price: number) => Math.round(price * 1000),
-    getPriceOfBinByBinId: () => ({ toString: () => "0" }),
-    getBinArrayKeysCoverage: () => [{}],
-    getBinArrayIndexesCoverage: () => [],
-    BIN_ARRAY_FEE: 0.071,
-  } as any;
-  const ctx = makeTestContext({
-    dryRun: false, sdk,
-    connection: { getBalance: async () => 100_000_000_000, getParsedTokenAccountsByOwner: async () => ({ value: [] }), getMultipleAccountsInfo: async () => [{ data: [] }] } as any,
-    sendTx: vi.fn(async () => "SIG"),
-  });
-  const res = (await tools.deploy_flip.handler(tc(ctx), {
-    poolAddress: "9zVTizXqYsvW5krytQgeMhDyGNb7KnMW9kDF7ooS2ndC",
-    baseMint: "MintX", amountSol: 1, mcap: 5_000_000, binsBelow: 20,
-  })) as { success: boolean; position?: string };
-  expect(res.success).toBe(true);
-  const np = getPosition(db, res.position!);
-  expect(np?.strategy).toBe("bid_ask_flip");
-  expect(JSON.parse(np!.deploy_params)).toMatchObject({ managed: "bid_ask_flip", leg: "sol", flipCount: 0, span: 20 });
-  expect(recentDecisions(db, 5)[0].action).toBe("deploy_flip");
+test("deploy_flip tool is removed (flip strategy retired)", () => {
+  expect((tools as Record<string, unknown>).deploy_flip).toBeUndefined();
 });
 
 test("update_config rejects a non-numeric minEntryVol1hUsd (anti-poison)", async () => {

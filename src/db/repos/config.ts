@@ -9,6 +9,7 @@ export interface RuntimeConfig {
   trailingActivationPct: number; // trailing arms only after peak >= this (0 = any positive peak)
   trailingMinExitPct: number; // trailing only closes while pnl >= this (0 = never realize a loss; negative = legacy pure drop)
   oorWaitMinutes: number;   // minutes out-of-range before rebalance
+  settleGraceMinutes: number; // min position age before exits may fire (skip while a fresh deploy's on-chain value is unsettled → fabricated ~-100% pnl)
   lowYieldThreshold: number; // min fee/tvl 24h
   lowYieldGraceMinutes: number; // min position age before LOW_YIELD can fire
   rebalanceSlippageBps: number;
@@ -45,6 +46,7 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   trailingActivationPct: 0, // arm trailing at any positive peak (legacy behavior)
   trailingMinExitPct: 0, // never realize a loss via trailing
   oorWaitMinutes: 30,
+  settleGraceMinutes: 3,
   lowYieldThreshold: 0.05,
   lowYieldGraceMinutes: 60,
   rebalanceSlippageBps: 100,

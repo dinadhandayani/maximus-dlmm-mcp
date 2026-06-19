@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 import { STRATEGIES } from "../../src/strategy/catalog.js";
 
-test("catalog has the six named strategies", () => {
+test("catalog has the five named strategies", () => {
   const ids = STRATEGIES.map((s) => s.id).sort();
-  expect(ids).toEqual(["bid_ask_flip", "retrace_bid_ask", "spot_on_dump", "spot_wide", "tight_range_spot", "token_side"]);
+  expect(ids).toEqual(["retrace_bid_ask", "spot_on_dump", "spot_wide", "tight_range_spot", "token_side"]);
 });
 
 test("all strategies are now executable", () => {
@@ -24,8 +24,8 @@ test("every strategy has required fields", () => {
   }
 });
 
-test("bid_ask_flip is the only managed strategy", () => {
-  expect(STRATEGIES.filter((s) => s.managed).map((s) => s.id)).toEqual(["bid_ask_flip"]);
+test("no managed strategies remain (flip removed)", () => {
+  expect(STRATEGIES.filter((s) => s.managed).map((s) => s.id)).toEqual([]);
 });
 
 test("token_side is now executable", () => {
@@ -35,8 +35,4 @@ test("token_side is now executable", () => {
 test("spot_wide carries a true rangePct recipe", () => {
   const sw = STRATEGIES.find((s) => s.id === "spot_wide");
   expect(sw?.range.rangePct).toEqual({ lowerPct: -85, upperPct: 0 });
-});
-
-test("bid_ask_flip is now executable", () => {
-  expect(STRATEGIES.find((s) => s.id === "bid_ask_flip")?.executableNow).toBe(true);
 });

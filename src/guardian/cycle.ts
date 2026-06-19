@@ -8,7 +8,6 @@ import { insertSnapshot, recentSnapshots } from "../db/repos/snapshots.js";
 import { evaluateRules } from "./rules.js";
 import { derivePositionState } from "./state.js";
 import { executeDecision } from "./executor.js";
-import { runFlipPosition } from "./flip.js";
 import { PAPER_PREFIX } from "./paper.js";
 import type { MeteoraPnlEntry } from "../chain/types.js";
 
@@ -89,6 +88,19 @@ export async function runGuardianCycle(
     // fabricated loss (a transient getActiveBin failure must never trip stop-loss).
     if (oc.baseAmount > 0 && unresolvedPools.has(position.pool)) continue;
 
+    // Freshly deployed position whose on-chain value has not settled yet reads
+    // currentValueSol≈0 → a fabricated ~-100% pnl that would instantly trip
+    // STOP_LOSS the moment after deploy. Skip until the value settles or the
+    // grace window passes (mirrors the unresolved-price skip above). A genuine
+    // total loss is still caught once minutesOpen exceeds the grace window.
+    const minutesOpen = (now - position.deployed_at) / 60_000;
+    if (
+      minutesOpen < cfg.settleGraceMinutes &&
+      oc.currentValueSol <= position.deploy_amount_sol * 0.1
+    ) {
+      continue;
+    }
+
     let feePerTvl24h: number;
     try {
       feePerTvl24h = (await deps.getPoolFeePerTvl24h(ctx, position.pool)) ?? cfg.lowYieldThreshold;
@@ -104,17 +116,6 @@ export async function runGuardianCycle(
       in_range: oc.inRange, fees_sol: oc.unclaimedFeeQuote,
     });
     updatePeakPnl(db, position.id, state.pnlPct);
-
-    let managed = false;
-    try {
-      managed = (JSON.parse(position.deploy_params || "{}") as { managed?: string }).managed === "bid_ask_flip";
-    } catch {
-      managed = false;
-    }
-    if (managed) {
-      await runFlipPosition(ctx, db, mutex, deps, position, oc, state, cfg, now);
-      continue;
-    }
 
     const decision = evaluateRules(state, cfg);
     if (decision.metrics.invalid === true) {

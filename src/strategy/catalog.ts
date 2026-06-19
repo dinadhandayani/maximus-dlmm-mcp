@@ -102,16 +102,4 @@ export const STRATEGIES: StrategyDef[] = [
     executableNow: true,
     riskNote: "Holds the token (bought first); directional risk on top of LP. Execution lands in sub-project 2.",
   },
-  {
-    id: "bid_ask_flip",
-    label: "Bid-Ask Flip",
-    stages: [1],
-    side: "sol_to_token",
-    strategyType: "bid_ask",
-    range: { binsBelow: 20, binsAbove: 0 },
-    entrySignals: [{ signal: "flip", note: "single-side SOL entry; flips to token-only on conversion" }],
-    managed: true,
-    executableNow: true,
-    riskNote: "Multi-leg managed flip; execution lands in sub-project 3.",
-  },
 ];
