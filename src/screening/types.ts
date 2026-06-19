@@ -43,6 +43,7 @@ export interface ScreeningConfig {
   maxMcap: number;
   minBinStep: number;
   maxBinStep: number;
+  maxVolatility: number; // Meteora volatility index ceiling (unitless ~0–10); caps hyper-volatile pools that wreck wide ranges
   blockedLaunchpads: string[];
   minTokenAgeHours: number | null;
   maxTokenAgeHours: number | null;
@@ -64,6 +65,7 @@ export const DEFAULT_SCREENING_CONFIG: ScreeningConfig = {
   maxMcap: 10_000_000,
   minBinStep: 80,
   maxBinStep: 125,
+  maxVolatility: 6,
   blockedLaunchpads: [],
   minTokenAgeHours: null,
   maxTokenAgeHours: null,

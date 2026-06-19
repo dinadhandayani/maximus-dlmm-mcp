@@ -42,6 +42,7 @@ test("numeric range filters reject out-of-range", () => {
   expect(rejectReason({ ...ok, binStep: 999 }, cfg, noEx)).toMatch(/bin/i);
   expect(rejectReason({ ...ok, feeActiveTvlRatio: 0.001 }, cfg, noEx)).toMatch(/fee/i);
   expect(rejectReason({ ...ok, volatility: 0 }, cfg, noEx)).toMatch(/volatil/i);
+  expect(rejectReason({ ...ok, volatility: cfg.maxVolatility + 1 }, cfg, noEx)).toMatch(/maxVolatility/i);
   expect(rejectReason({ ...ok, baseOrganic: 10 }, cfg, noEx)).toMatch(/organic/i);
   expect(rejectReason({ ...ok, quoteOrganic: 10 }, cfg, noEx)).toMatch(/organic/i);
 });

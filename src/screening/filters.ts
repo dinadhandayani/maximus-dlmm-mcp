@@ -39,8 +39,9 @@ export function rejectReason(p: ScreenPool, cfg: ScreeningConfig, ex: Exclusions
   if (!Number.isFinite(p.feeActiveTvlRatio) || p.feeActiveTvlRatio < cfg.minFeeActiveTvlRatio)
     return `fee/active-TVL ${p.feeActiveTvlRatio} below minFeeActiveTvlRatio ${cfg.minFeeActiveTvlRatio}`;
 
-  // Volatility usable
+  // Volatility usable + ceiling (hyper-volatile pools wreck wide ranges / instant stop-out)
   if (!usableVolatility(p.volatility)) return `volatility ${p.volatility} is unusable`;
+  if (p.volatility > cfg.maxVolatility) return `volatility ${p.volatility} above maxVolatility ${cfg.maxVolatility}`;
 
   // Organic scores
   if (!Number.isFinite(p.baseOrganic) || p.baseOrganic < cfg.minOrganic) return `base organic ${p.baseOrganic} below minOrganic ${cfg.minOrganic}`;
