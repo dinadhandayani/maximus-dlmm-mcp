@@ -11,6 +11,7 @@ import { createMutex, type Mutex } from "./guardian/mutex.js";
 import { realGuardianDeps, type GuardianDeps } from "./guardian/deps.js";
 import { makePaperDeps } from "./guardian/paper.js";
 import { runGuardianCycle } from "./guardian/cycle.js";
+import { reconcileOrphanedPositions } from "./guardian/reconcile.js";
 import { startGuardian, type GuardianHandle } from "./guardian/scheduler.js";
 import { buildTools } from "./mcp/tools.js";
 import { registerTools, startMcpHttpServer } from "./mcp/server.js";
@@ -85,6 +86,20 @@ export async function main(): Promise<void> {
   seedDefaults(db);
   const ctx = await createChainContext(env);
   const cfg = getConfig(db);
+
+  // Boot-time reconciliation: heal phantom positions left by a restart that
+  // interrupted an executeDecision close (closed on-chain, DB write lost).
+  try {
+    const rec = await reconcileOrphanedPositions(ctx, db, Date.now());
+    if (rec.closed.length > 0) {
+      // eslint-disable-next-line no-console
+      console.log(`reconcile: closed ${rec.closed.length} orphaned position(s): ${rec.closed.join(", ")}`);
+    }
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.error("reconcile failed (non-fatal):", e instanceof Error ? e.message : String(e));
+  }
+
   const guardianDeps = env.PAPER ? makePaperDeps(realGuardianDeps(), db) : realGuardianDeps();
   startDaemon({
     ctx, db, guardianDeps,
