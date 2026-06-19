@@ -30,12 +30,14 @@ function normalizeMint(m: string): string {
 export async function swapToken(ctx: ChainContext, args: SwapArgs): Promise<SwapResult> {
   const inputMint = normalizeMint(args.inputMint);
   const outputMint = normalizeMint(args.outputMint);
+  const tag = `[swap] ${inputMint.slice(0, 6)}→${outputMint.slice(0, 6)} amount=${args.amount}`;
 
   if (ctx.dryRun) {
     return { success: true, dryRun: true, amountIn: args.amount };
   }
 
   try {
+    console.log(`${tag} starting`);
     let decimals = 9;
     if (inputMint !== SOL_MINT) {
       const info = await ctx.connection.getParsedAccountInfo(new PublicKey(inputMint));
@@ -43,6 +45,7 @@ export async function swapToken(ctx: ChainContext, args: SwapArgs): Promise<Swap
       decimals = parsed?.info?.decimals ?? 9;
     }
     const amountStr = Math.floor(args.amount * 10 ** decimals).toString();
+    console.log(`${tag} decimals=${decimals} amountStr=${amountStr} hasJupKey=${Boolean(ctx.env.JUPITER_API_KEY)}`);
 
     const params = new URLSearchParams({
       inputMint,
@@ -57,7 +60,11 @@ export async function swapToken(ctx: ChainContext, args: SwapArgs): Promise<Swap
     if (ctx.env.JUPITER_API_KEY) headers["x-api-key"] = ctx.env.JUPITER_API_KEY;
 
     const orderRes = await ctx.fetchImpl(`https://api.jup.ag/swap/v2/order?${params.toString()}`, { headers });
-    if (!orderRes.ok) return { success: false, error: `jupiter order http ${orderRes.status}` };
+    if (!orderRes.ok) {
+      let body = ""; try { body = JSON.stringify(await orderRes.json()); } catch { /* non-JSON */ }
+      console.error(`${tag} order http ${orderRes.status} ${body.slice(0, 300)}`);
+      return { success: false, error: `jupiter order http ${orderRes.status}` };
+    }
     const order = (await orderRes.json()) as {
       transaction?: string;
       requestId?: string;
@@ -65,8 +72,10 @@ export async function swapToken(ctx: ChainContext, args: SwapArgs): Promise<Swap
       errorMessage?: string;
     };
     if (order.errorCode || order.errorMessage || !order.transaction || !order.requestId) {
+      console.error(`${tag} order failed: code=${order.errorCode ?? "-"} msg=${order.errorMessage ?? "-"} hasTx=${Boolean(order.transaction)} hasReqId=${Boolean(order.requestId)}`);
       return { success: false, error: order.errorMessage ?? order.errorCode ?? "jupiter order failed" };
     }
+    console.log(`${tag} order ok, signing + executing`);
 
     const tx = VersionedTransaction.deserialize(Buffer.from(order.transaction, "base64"));
     tx.sign([ctx.wallet]);
@@ -77,16 +86,24 @@ export async function swapToken(ctx: ChainContext, args: SwapArgs): Promise<Swap
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify({ signedTransaction, requestId: order.requestId }),
     });
-    if (!execRes.ok) return { success: false, error: `jupiter execute http ${execRes.status}` };
+    if (!execRes.ok) {
+      let body = ""; try { body = JSON.stringify(await execRes.json()); } catch { /* non-JSON */ }
+      console.error(`${tag} execute http ${execRes.status} ${body.slice(0, 300)}`);
+      return { success: false, error: `jupiter execute http ${execRes.status}` };
+    }
     const result = (await execRes.json()) as {
       status?: string;
       signature?: string;
+      error?: string;
+      code?: string;
       inputAmountResult?: number;
       outputAmountResult?: number;
     };
     if (result.status !== "Succeeded" || !result.signature) {
-      return { success: false, error: `swap status ${result.status ?? "unknown"}` };
+      console.error(`${tag} execute not succeeded: status=${result.status ?? "?"} error=${result.error ?? "-"} code=${result.code ?? "-"} sig=${result.signature ?? "-"}`);
+      return { success: false, error: `swap status ${result.status ?? "unknown"}${result.error ? ` (${result.error})` : ""}` };
     }
+    console.log(`${tag} SUCCEEDED sig=${result.signature} out=${result.outputAmountResult}`);
     return {
       success: true,
       tx: result.signature,
@@ -94,6 +111,7 @@ export async function swapToken(ctx: ChainContext, args: SwapArgs): Promise<Swap
       amountOut: result.outputAmountResult,
     };
   } catch (e) {
+    console.error(`${tag} threw: ${e instanceof Error ? e.stack || e.message : String(e)}`);
     return { success: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
