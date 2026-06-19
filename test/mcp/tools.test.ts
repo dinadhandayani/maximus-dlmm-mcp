@@ -65,12 +65,12 @@ test("watch_add then check_watch: volume-only pre-filter, then folded entry gate
 
 test("check_watch fetches live Meteora metrics when economics omitted", async () => {
   const fetchImpl = vi.fn(async () =>
-    ({ ok: true, status: 200, json: async () => ({ data: [{ pool_address: "poolA", tvl: 30_000, volume: 80_000, fee_active_tvl_ratio: 0.02 }] }) }) as unknown as Response,
+    ({ ok: true, status: 200, json: async () => ({ data: [{ pool_address: "poolA", tvl: 30_000, volume: 80_000, fee: 900 }] }) }) as unknown as Response,
   ) as unknown as typeof fetch;
   const ctx = makeTestContext({ fetchImpl });
   await tools.watch_add.handler(tc(ctx), { pool: "poolA", token: "Meepcat-SOL" });
 
-  // no vol/fee/tvl passed -> live fetch; feePerDay = 0.02 * 30k = 600 -> healthy
+  // no vol/fee/tvl passed -> live fetch; feePerDay = $900/day -> ~3% yield -> healthy
   const r = await tools.check_watch.handler(tc(ctx), { pool: "poolA", positionUsd: 200 }) as { source: string; triggered: boolean; deployReady: boolean; entry: { ok: boolean }; vol24hUsd: number };
   expect(r.source).toBe("live");
   expect(r.vol24hUsd).toBe(80_000);
@@ -86,7 +86,7 @@ test("check_watch converts positionSol to USD via the live SOL price", async () 
   const fetchImpl = vi.fn(async (url: unknown) => {
     const u = String(url);
     if (u.includes("/pools")) {
-      return { ok: true, status: 200, json: async () => ({ data: [{ pool_address: "poolA", tvl: 30_000, volume: 80_000, fee_active_tvl_ratio: 0.02 }] }) } as unknown as Response;
+      return { ok: true, status: 200, json: async () => ({ data: [{ pool_address: "poolA", tvl: 30_000, volume: 80_000, fee: 900 }] }) } as unknown as Response;
     }
     // Jupiter assets/search for SOL → $160
     return { ok: true, status: 200, json: async () => [{ id: SOL_MINT, usdPrice: 160 }] } as unknown as Response;
