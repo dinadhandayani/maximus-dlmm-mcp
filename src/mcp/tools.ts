@@ -24,7 +24,7 @@ import type { ScreeningConfig } from "../screening/types.js";
 import { blacklistAdd, blacklistRemove, blocklistAdd, blocklistRemove } from "../db/repos/lists.js";
 import { watchAdd, watchRemove, listWatch, getWatch, touchWatch } from "../db/repos/watchlist.js";
 import { evalWatchTrigger } from "../strategy/watchTrigger.js";
-import { getPoolMetrics24h, getPoolVolume } from "../screening/feeMetrics.js";
+import { getPoolMetrics24h, getPoolVolume, poolMetricsLogFragment } from "../screening/feeMetrics.js";
 import { STRATEGIES } from "../strategy/catalog.js";
 import { suggestSizing, sizingGuard } from "../strategy/sizing.js";
 import { entryGate } from "../strategy/entry.js";
@@ -437,10 +437,11 @@ export function buildTools(): Record<string, ToolDef> {
             });
             recordDeploy(t.db, a.poolAddress as string, now);
           }
+          const poolMx = await poolMetricsLogFragment(t.ctx, a.poolAddress as string);
           appendDecision(t.db, {
             ts: now, actor: "harness", action: "deploy_position", pool: a.poolAddress as string,
             position_id: posId ?? null, summary: res.success ? "deployed" : "deploy failed",
-            reason: (a.reason as string) ?? "", metrics: { amountSol: a.amountSol as number, dryRun: t.ctx.dryRun, paper: t.ctx.paper, success: res.success },
+            reason: (a.reason as string) ?? "", metrics: { amountSol: a.amountSol as number, dryRun: t.ctx.dryRun, paper: t.ctx.paper, success: res.success, ...poolMx },
           });
           return res;
         }),
@@ -463,10 +464,11 @@ export function buildTools(): Record<string, ToolDef> {
             settle: { attempts: ccfg.swapSettleAttempts, delayMs: ccfg.swapSettleMs },
           });
           if (res.success && persistsState(t.ctx)) dbClosePosition(t.db, a.positionAddress as string, now);
+          const poolMx = await poolMetricsLogFragment(t.ctx, pool);
           appendDecision(t.db, {
             ts: now, actor: "harness", action: "close_position", pool, position_id: a.positionAddress as string,
             summary: res.success ? "closed" : "close failed", reason: (a.reason as string) ?? "",
-            metrics: { dryRun: t.ctx.dryRun, success: res.success },
+            metrics: { dryRun: t.ctx.dryRun, success: res.success, ...poolMx },
           });
           return res;
         }),
@@ -587,10 +589,11 @@ export function buildTools(): Record<string, ToolDef> {
             });
             recordDeploy(t.db, a.poolAddress as string, now);
           }
+          const poolMx = await poolMetricsLogFragment(t.ctx, a.poolAddress as string);
           appendDecision(t.db, {
             ts: now, actor: "harness", action: "deploy_token_side", pool: a.poolAddress as string,
             position_id: posId ?? null, summary: res.success ? "token-side deployed" : "deploy failed",
-            reason: (a.reason as string) ?? "", metrics: { amountBase: a.amountBase as number, costSol: a.costSol as number, dryRun: t.ctx.dryRun, paper: t.ctx.paper, success: res.success },
+            reason: (a.reason as string) ?? "", metrics: { amountBase: a.amountBase as number, costSol: a.costSol as number, dryRun: t.ctx.dryRun, paper: t.ctx.paper, success: res.success, ...poolMx },
           });
           return res;
         }),

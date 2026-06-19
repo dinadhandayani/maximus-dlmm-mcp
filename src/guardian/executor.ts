@@ -44,7 +44,10 @@ export async function executeDecision(
     if (!fresh || fresh.status !== "open") return;
 
     const cfg = getConfig(db);
-    const metrics = { ...decision.metrics, pnlPct } as Record<string, number | boolean>;
+    // Best-effort pool snapshot (TVL / 24h vol / fee-TVL / volatility) for the
+    // decision log; never gates the action (failure → {}).
+    const poolMx = deps.getPoolMetrics ? await deps.getPoolMetrics(ctx, position.pool) : {};
+    const metrics = { ...decision.metrics, pnlPct, ...poolMx } as Record<string, number | boolean>;
 
     if (decision.action === "CLOSE") {
       const res = await deps.closePosition(ctx, {

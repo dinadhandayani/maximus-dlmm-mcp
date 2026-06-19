@@ -40,6 +40,21 @@ test("CLOSE: marks position closed, records pool_memory, logs decision", async (
   expect(recentDecisions(db, 10)[0].action).toBe("STOP_LOSS");
 });
 
+test("CLOSE: folds pool snapshot metrics (TVL/vol/feeTvl/volatility) into the decision", async () => {
+  const ctx = makeTestContext({ dryRun: false });
+  const d = deps({ getPoolMetrics: vi.fn(async () => ({ tvlUsd: 30_000, vol24hUsd: 80_000, feePerTvl: 0.02, volatility: 0.45 })) });
+  await executeDecision(ctx, db, createMutex(), d, getPosition(db, "pos1")!, closeDecision, -25, 1000);
+  const m = recentDecisions(db, 1)[0].metrics as Record<string, number>;
+  expect(m).toMatchObject({ tvlUsd: 30_000, vol24hUsd: 80_000, feePerTvl: 0.02, volatility: 0.45, pnlPct: -25 });
+});
+
+test("CLOSE without getPoolMetrics dep: still logs, no pool metrics (back-compat)", async () => {
+  const ctx = makeTestContext({ dryRun: false });
+  await executeDecision(ctx, db, createMutex(), deps(), getPosition(db, "pos1")!, closeDecision, -25, 1000);
+  const m = recentDecisions(db, 1)[0].metrics as Record<string, number>;
+  expect(m.tvlUsd).toBeUndefined();
+});
+
 test("dry run: chain op runs (simulated) but DB position NOT marked closed", async () => {
   const ctx = makeTestContext({ dryRun: true });
   const d = deps({ closePosition: vi.fn(async () => ({ success: true, dryRun: true })) });

@@ -10,6 +10,7 @@ test("realGuardianDeps wires the real chain + screening fns", () => {
   expect(typeof d.closePosition).toBe("function");
   expect(typeof d.deployPosition).toBe("function");
   expect(typeof d.getWalletBalances).toBe("function");
+  expect(typeof d.getPoolMetrics).toBe("function");
 });
 
 // Real base58 Solana addresses (required — "Pos1"/"PosX" are not valid base58 and throw in new PublicKey())

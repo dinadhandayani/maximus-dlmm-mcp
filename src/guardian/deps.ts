@@ -2,7 +2,7 @@ import { getOnChainPositions } from "../chain/positions.js";
 import { getActiveBin } from "../chain/activeBin.js";
 import { closePosition } from "../chain/close.js";
 import { deployPosition } from "../chain/deploy.js";
-import { getPoolFeePerTvl24h } from "../screening/feeMetrics.js";
+import { getPoolFeePerTvl24h, poolMetricsLogFragment } from "../screening/feeMetrics.js";
 import { getWalletBalances } from "../chain/balances.js";
 import type { ChainContext } from "../chain/context.js";
 import { PublicKey } from "../chain/context.js";
@@ -35,6 +35,9 @@ export interface GuardianDeps {
     ctx: ChainContext,
     args: DepositHistoryArgs,
   ) => Promise<Record<string, MeteoraPnlEntry | null>>;
+  // Best-effort pool snapshot (TVL / 24h vol / fee-TVL / volatility) folded into
+  // guardian close/rebalance decision metrics. Optional: never gates an action.
+  getPoolMetrics?: (ctx: ChainContext, pool: string) => Promise<Record<string, number>>;
 }
 
 export function realGuardianDeps(): GuardianDeps {
@@ -79,5 +82,6 @@ export function realGuardianDeps(): GuardianDeps {
   return {
     getOnChainPositions, getActiveBin, getPoolFeePerTvl24h, closePosition, deployPosition, getWalletBalances,
     getDepositHistory,
+    getPoolMetrics: poolMetricsLogFragment,
   };
 }

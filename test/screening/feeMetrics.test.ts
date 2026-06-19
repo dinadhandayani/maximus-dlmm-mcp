@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { getPoolFeePerTvl24h, getPoolMetrics24h, getPoolVolume } from "../../src/screening/feeMetrics.js";
+import { getPoolFeePerTvl24h, getPoolMetrics24h, getPoolVolume, getPoolSnapshotMetrics, poolMetricsLogFragment } from "../../src/screening/feeMetrics.js";
 import { makeTestContext } from "../helpers/chain.js";
 
 function jsonResponse(body: unknown, ok = true): Response {
@@ -47,6 +47,19 @@ test("getPoolVolume returns row.volume for the requested timeframe", async () =>
   expect(await getPoolVolume(ctx, "PoolA", "1h")).toBe(12_345);
   expect(captured[0]).toContain("timeframe=1h");
   expect(decodeURIComponent(captured[0])).toContain("pool_address=PoolA");
+});
+
+test("getPoolSnapshotMetrics returns tvl/vol/feePerTvl/volatility from one row", async () => {
+  const fetchImpl = vi.fn(async () => jsonResponse({ data: [{ tvl: 30_000, volume: 80_000, fee_active_tvl_ratio: 0.02, volatility: 0.45 }] })) as unknown as typeof fetch;
+  const ctx = makeTestContext({ fetchImpl });
+  expect(await getPoolSnapshotMetrics(ctx, "PoolA")).toEqual({ tvlUsd: 30_000, vol24hUsd: 80_000, feePerTvl: 0.02, volatility: 0.45 });
+});
+
+test("poolMetricsLogFragment omits non-finite fields and returns {} on error", async () => {
+  const partial = makeTestContext({ fetchImpl: (vi.fn(async () => jsonResponse({ data: [{ tvl: 12_000, volume: 5_000 }] })) as unknown as typeof fetch) });
+  expect(await poolMetricsLogFragment(partial, "PoolA")).toEqual({ tvlUsd: 12_000, vol24hUsd: 5_000 });
+  const down = makeTestContext({ fetchImpl: (vi.fn(async () => jsonResponse({}, false)) as unknown as typeof fetch) });
+  expect(await poolMetricsLogFragment(down, "PoolA")).toEqual({});
 });
 
 test("getPoolVolume is null on non-OK, missing, or non-finite volume", async () => {
