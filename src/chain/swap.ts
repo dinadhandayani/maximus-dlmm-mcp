@@ -57,9 +57,13 @@ export async function swapToken(ctx: ChainContext, args: SwapArgs): Promise<Swap
     });
     if (args.slippageBps !== undefined) params.set("slippageBps", String(args.slippageBps));
     const headers: Record<string, string> = {};
+    // api.jup.ag is the Pro host and REQUIRES an x-api-key (401 without). Fall
+    // back to the free lite-api.jup.ag host when no key is configured.
+    const jupHost = ctx.env.JUPITER_API_KEY ? "https://api.jup.ag" : "https://lite-api.jup.ag";
     if (ctx.env.JUPITER_API_KEY) headers["x-api-key"] = ctx.env.JUPITER_API_KEY;
+    console.log(`${tag} host=${jupHost}`);
 
-    const orderRes = await ctx.fetchImpl(`https://api.jup.ag/swap/v2/order?${params.toString()}`, { headers });
+    const orderRes = await ctx.fetchImpl(`${jupHost}/swap/v2/order?${params.toString()}`, { headers });
     if (!orderRes.ok) {
       let body = ""; try { body = JSON.stringify(await orderRes.json()); } catch { /* non-JSON */ }
       console.error(`${tag} order http ${orderRes.status} ${body.slice(0, 300)}`);
@@ -81,7 +85,7 @@ export async function swapToken(ctx: ChainContext, args: SwapArgs): Promise<Swap
     tx.sign([ctx.wallet]);
     const signedTransaction = Buffer.from(tx.serialize()).toString("base64");
 
-    const execRes = await ctx.fetchImpl("https://api.jup.ag/swap/v2/execute", {
+    const execRes = await ctx.fetchImpl(`${jupHost}/swap/v2/execute`, {
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify({ signedTransaction, requestId: order.requestId }),
