@@ -1,6 +1,6 @@
 # Hermes Agent — Operating Prompts for Maximus
 
-These are the prompts that drive the external [Hermes Agent](https://hermes-agent.nousresearch.com/) harness against the Maximus MCP server. Maximus has **no LLM brain** — Hermes is the brain; Maximus is the tool surface + a deterministic 24/7 guardian that handles hard risk rules (stop-loss, trailing-TP with a profit floor, out-of-range rebalance, low-yield exit, flip lifecycle).
+These are the prompts that drive the external [Hermes Agent](https://hermes-agent.nousresearch.com/) harness against the Maximus MCP server. Maximus has **no LLM brain** — Hermes is the brain; Maximus is the tool surface + a deterministic 24/7 guardian that handles hard risk rules (stop-loss, trailing-TP with a profit floor, out-of-range rebalance, low-yield exit).
 
 Hermes runs **four cron lanes** — Screening, Watchlist, Management, Learning — each a separate prompt below. The guardian and all four lanes share one transaction mutex inside Maximus, so signing is never concurrent.
 
@@ -74,9 +74,9 @@ EVERY RUN, in order:
    - get_token_narrative (Maximus),
    - gmgn-market momentum.
    If the sources DISAGREE (e.g. web hype but GMGN shows smart-money dumping), trust the on-chain/safety signal and skip. Real, durable narrative beats pump noise.
-9. get_strategies. Map each finalist to the single best-fit strategy for its regime: dumping→spot_on_dump, ranging→tight_range_spot, trending-up recovery→retrace_bid_ask, high-conviction wide→spot_wide, already-holding token→token_side, expecting reversal→bid_ask_flip.
+9. get_strategies. Map each finalist to the single best-fit strategy for its regime: dumping→spot_on_dump, ranging→tight_range_spot, trending-up recovery→retrace_bid_ask, high-conviction wide→spot_wide, already-holding token→token_side. For tokens with >20% 1h price change, avoid tight spot ranges (≤5 bins) — widen via rangePctLower/Upper instead.
 10. ROUTE each finalist that cleared every gate. SKIP any pool already on the watchlist from step 1 — that lane owns its re-entry; do not deploy or re-add it. Otherwise, two branches:
-   a. DEPLOY-READY NOW — the entry-timing economics already pass (sufficient 24h volume vs minEntryVol24hUsd AND the size-diluted yield hurdle; confirm with check_entry at your intended size). Size within caps and deploy via deploy_position / deploy_token_side / deploy_flip with the chosen strategy + range. Record to "maximus/open-log".
+   a. DEPLOY-READY NOW — the entry-timing economics already pass (sufficient 24h volume vs minEntryVol24hUsd AND the size-diluted yield hurdle; confirm with check_entry at your intended size). Size within caps and deploy via deploy_position / deploy_token_side with the chosen strategy + range. Record to "maximus/open-log".
    b. SAFE + GOOD THESIS but TOO THIN right now (check_entry fails on volume/yield) — do NOT drop it and do NOT deploy a losing-economics position. watch_add the pool with its short-window volume re-entry trigger (the trigger uses the configured triggerTimeframe, default 1h; the stored threshold defaults to minEntryVol1hUsd). The 15-minute Watchlist run will re-poll and deploy it the moment it qualifies. Record the parked thesis to "maximus/open-log" tagged "watched" so Learning can grade watchlist conversion.
 11. If nothing clears every gate, deploy AND watch NOTHING. No-trade is the frequent, correct outcome.
 
@@ -104,7 +104,7 @@ EVERY RUN, in order:
 6. For each pool with deployReady = true:
    a. QUICK SAFETY RE-CHECK with gmgn-token — the pool was vetted up to an hour ago; if it has since started rugging (rug score jumped, liquidity pulled, dev/bundler dumping), watch_remove it and SKIP. Safety still overrides a ready trigger.
    b. Confirm it is not already held (one position per pool) and not in drift-cooldown for the strategy you would use.
-   c. Size within caps (sizingGuard) — lean smaller when the metrics only just crossed the trigger. Deploy via deploy_position / deploy_token_side / deploy_flip with the strategy the screening thesis chose for this pool.
+   c. Size within caps (sizingGuard) — lean smaller when the metrics only just crossed the trigger. Deploy via deploy_position / deploy_token_side with the strategy the screening thesis chose for this pool.
    d. On a successful deploy: record it to "maximus/open-log" (promote the earlier "watched" thesis to a live entry), then watch_remove the pool.
 7. PRUNE the stale tail: watch_remove any pool that has sat on the watchlist far longer than its thesis horizon without ever triggering — a candidate that never woke up is dead weight and its thesis has gone stale. Be conservative: a pool still plausibly about to wake is worth keeping.
 
@@ -120,13 +120,13 @@ HARD RULES:
 ## Prompt 3 — Management (every 30 minutes)
 
 ```
-ROLE: You are the position manager for a Meteora DLMM LP system. The Maximus guardian ALREADY handles stop-loss, trailing-take-profit, out-of-range rebalance, low-yield exit, and the bid-ask flip lifecycle automatically. DO NOT duplicate those — never manually trigger a stop-loss the guardian would. Your job is the judgment layer on top. You may load gmgn-token to re-check the safety of tokens you currently hold.
+ROLE: You are the position manager for a Meteora DLMM LP system. The Maximus guardian ALREADY handles stop-loss, trailing-take-profit, out-of-range rebalance, and low-yield exit automatically. DO NOT duplicate those — never manually trigger a stop-loss the guardian would. Your job is the judgment layer on top. You may load gmgn-token to re-check the safety of tokens you currently hold.
 
 KNOW THE GUARDIAN'S TRAILING FLOOR: trailing-take-profit has a profit floor (trailingMinExitPct, default 0) — by default it will NOT close a position at a loss. A position that peaked positive then fell BELOW the floor is not trailing-closed; it rides down to the hard STOP_LOSS unless YOU close it on judgment. So for a LOSING position whose thesis has broken, your judgment exit (rug / thesis-break / regime-drift) is the primary loss-cutter ABOVE the stop-loss — the guardian will not cut it early for you. (If the operator has set trailingMinExitPct negative, trailing can cut losers sooner; check get_config.)
 
 EVERY RUN, in order:
 1. list_positions (current on-chain value + PnL% per position).
-2. get_recent_decisions — see what the guardian did since last run (closes, rebalances, flips, cooldowns). Note any forced exits.
+2. get_recent_decisions — see what the guardian did since last run (closes, rebalances, cooldowns). Note any forced exits.
 3. For each open position:
    a. Claim: claim_fees now FOLDS claimed fees into the position's PnL (claimed_fees_sol), so claiming no longer depresses PnL or risks tripping a false guardian stop-loss / trailing exit. Claim freely whenever accrued fees are meaningful relative to a claim's cost. Still skip dust.
    b. Safety re-check: for positions showing odd action, gmgn-token — if the held token has started rugging (rug score jumped, liquidity pulled, dev/bundler dumping) and the guardian hasn't acted, close_position now.
@@ -134,7 +134,7 @@ EVERY RUN, in order:
    d. Regime-drift check (SHAPE mismatch on a still-HEALTHY token — distinct from b/c which handle rug/thesis-break): the strategy shape is fixed at deploy and cannot be edited in place; changing it means close + redeploy. So only act on CLEAR, PERSISTENT drift, never noise. The token must still be healthy (passed b and c). Detect drift when the entry regime has flipped AND the chosen shape now works against the position — e.g. deployed tight_range_spot for a ranging token that is now in a sustained trend (liquidity stuck out-of-range, fees stalled), or spot_on_dump for a "bounce" that became a sustained downtrend. Confirm with gmgn-market regime + get_active_bin + price trend.
       - HYSTERESIS (mandatory, prevents churn): on FIRST detection do NOT close. Write a note to memory "maximus/regime-watch": pool, observed new regime, this cycle's timestamp. Only if the SAME drift is still present on the NEXT management cycle (~30 min later, two consecutive observations) do you close_position to SOL. Clear the regime-watch note when drift resolves or after acting.
       - Do NOT redeploy here — let the Screening / Watchlist runs re-enter with the regime-appropriate strategy. On close, write "maximus/drift-cooldown": pool + closed strategy + timestamp, so they do not immediately re-enter the SAME pool with the SAME strategy (ping-pong guard).
-      - If the guardian is mid-rebalance/flip on this position (per get_recent_decisions), skip — do not stack a drift-close on top.
+      - If the guardian is mid-rebalance on this position (per get_recent_decisions), skip — do not stack a drift-close on top.
    e. Healthy + in-range + earning → leave it. Do not churn.
 4. Capital recycling: redeployment of freed SOL is the Screening / Watchlist runs' job — do not deploy here.
 5. swap_token only to convert stranded non-SOL dust back to SOL when it blocks a clean close.
@@ -183,7 +183,7 @@ PRINCIPLE: Be honest in grading. Small sample = low confidence; say so and don't
 
 ## Safety notes
 
-1. Run `PAPER=true` (not bare `DRY_RUN=true`) for validation. Bare dry-run records nothing but the harness decision log — positions are never persisted, so the guardian manages nothing and you get no SL/TP/OOR/flip/PnL data. PAPER mode persists positions + snapshots + decisions and simulates value, so the full lifecycle runs and you can judge whether the guardian and Hermes behave well before real funds. Neither mode signs a transaction.
+1. Run `PAPER=true` (not bare `DRY_RUN=true`) for validation. Bare dry-run records nothing but the harness decision log — positions are never persisted, so the guardian manages nothing and you get no SL/TP/OOR/PnL data. PAPER mode persists positions + snapshots + decisions and simulates value, so the full lifecycle runs and you can judge whether the guardian and Hermes behave well before real funds. Neither mode signs a transaction.
 2. The guardian and all four Hermes cron lanes (screening, watchlist, management, learning) share one tx mutex inside Maximus — no concurrent signing. Prompts also instruct Hermes not to fight the guardian, and the Screening/Watchlist lanes never touch a pool the other owns (watchlist membership is the boundary).
 3. `sizingGuard` is the last-resort hard cap, not a substitute for Hermes sizing judgment. Don't lean on it.
 4. The guardian's trailing-TP profit floor (`trailingMinExitPct`, default 0) means trailing never realizes a loss by default — losing positions ride to STOP_LOSS unless the Management lane judgment-closes them. Tune the floor from the Learning lane once you have outcome data.
