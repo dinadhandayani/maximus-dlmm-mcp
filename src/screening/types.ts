@@ -79,6 +79,9 @@ export interface Exclusions {
   occupiedPools: Set<string>;
   occupiedMints: Set<string>;
   cooldownPools: Set<string>;
+  /** Pools already on the watchlist — owned by the watchlist lane, so the
+   *  screening lane must not surface (and thus never re-deploy) them. */
+  watchlistPools: Set<string>;
   isBlacklisted: (mint: string) => boolean;
   isBlocklisted: (dev: string) => boolean;
 }

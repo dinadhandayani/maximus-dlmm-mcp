@@ -63,6 +63,7 @@ export function rejectReason(p: ScreenPool, cfg: ScreeningConfig, ex: Exclusions
   if (ex.occupiedPools.has(p.poolAddress)) return "already have an open position in this pool";
   if (ex.occupiedMints.has(p.baseMint)) return "already holding this base token in another pool";
   if (ex.cooldownPools.has(p.poolAddress)) return "pool cooldown active";
+  if (ex.watchlistPools.has(p.poolAddress)) return "on watchlist — owned by the watchlist lane";
   if (ex.isBlacklisted(p.baseMint)) return "token blacklisted";
   if (p.dev && ex.isBlocklisted(p.dev)) return "blocked deployer";
 
