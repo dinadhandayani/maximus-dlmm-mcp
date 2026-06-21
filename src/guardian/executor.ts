@@ -11,6 +11,8 @@ import { closePosition as dbClosePosition, getPosition, insertPosition } from ".
 import { recordClose, recordDeploy } from "../db/repos/poolMemory.js";
 import { setCooldown } from "../db/repos/cooldowns.js";
 import { appendDecision } from "../db/repos/decisions.js";
+import { insertOutcome } from "../db/repos/positionOutcomes.js";
+import { getTokenInfo } from "../screening/token.js";
 import { deriveCooldown } from "./rules.js";
 
 /** Count prior REBALANCE (out-of-range) decisions recorded for a pool. */
@@ -19,6 +21,14 @@ export function countPriorOorEvents(db: Database, pool: string): number {
     .prepare("SELECT COUNT(*) AS n FROM decisions WHERE pool = ? AND action = 'REBALANCE'")
     .get(pool) as { n: number };
   return row.n;
+}
+
+/** Best-effort token symbol lookup via Jupiter. Returns undefined on failure. */
+async function resolveSymbol(ctx: ChainContext, baseMint: string): Promise<string | undefined> {
+  try {
+    const info = await getTokenInfo(ctx, baseMint);
+    return info?.[0]?.symbol;
+  } catch { return undefined; }
 }
 
 /**
@@ -63,9 +73,24 @@ export async function executeDecision(
       if (res.success && persistsState(ctx)) {
         dbClosePosition(db, position.id, now);
         recordClose(db, position.pool, pnlPct);
+        // Record position outcome for learning
+        const durH = position.deployed_at ? (now - position.deployed_at) / 3600000 : undefined;
+        const pmx = poolMx as Record<string, number | undefined> | undefined;
+        const symbol = await resolveSymbol(ctx, position.base_mint);
+        insertOutcome(db, {
+          position_id: position.id, pool: position.pool,
+          symbol, strategy: position.strategy, deploy_sol: position.deploy_amount_sol,
+          bins_lower: position.bin_lower, bins_upper: position.bin_upper,
+          exit_reason: decision.rule ?? "CLOSE",
+          final_pnl_pct: pnlPct, peak_pnl_pct: position.peak_pnl_pct,
+          duration_hours: durH, claimed_fees_sol: position.claimed_fees_sol,
+          deploy_tvl_usd: pmx?.tvlUsd,
+          deploy_vol24h: pmx?.vol24hUsd,
+          deploy_yield_pct: pmx?.feePerTvl,
+        });
         if (decision.rule) {
           const cd = deriveCooldown(decision.rule, { priorOorEvents: countPriorOorEvents(db, position.pool) }, cfg);
-          if (cd) setCooldown(db, position.pool, now + cd.ms, cd.reason);
+          if (cd) setCooldown(db, position.base_mint, now + cd.ms, cd.reason);
         }
       }
       return;
@@ -85,6 +110,21 @@ export async function executeDecision(
 
       dbClosePosition(db, position.id, now);
       recordClose(db, position.pool, pnlPct);
+      // Record position outcome for learning (rebalance = close + redeploy)
+      const rebDurH = position.deployed_at ? (now - position.deployed_at) / 3600000 : undefined;
+      const rebPmx = poolMx as Record<string, number | undefined> | undefined;
+      const rebSymbol = await resolveSymbol(ctx, position.base_mint);
+      insertOutcome(db, {
+        position_id: position.id, pool: position.pool,
+        symbol: rebSymbol, strategy: position.strategy, deploy_sol: position.deploy_amount_sol,
+        bins_lower: position.bin_lower, bins_upper: position.bin_upper,
+        exit_reason: "REBALANCE",
+        final_pnl_pct: pnlPct, peak_pnl_pct: position.peak_pnl_pct,
+        duration_hours: rebDurH, claimed_fees_sol: position.claimed_fees_sol,
+        deploy_tvl_usd: rebPmx?.tvlUsd,
+        deploy_vol24h: rebPmx?.vol24hUsd,
+        deploy_yield_pct: rebPmx?.feePerTvl,
+      });
 
       const params = JSON.parse(position.deploy_params || "{}") as {
         strategy?: string; binsBelow?: number; binsAbove?: number; amountSol?: number; deployPriceSol?: number;
@@ -113,7 +153,7 @@ export async function executeDecision(
         recordDeploy(db, position.pool, now);
       }
       const cd = deriveCooldown("OUT_OF_RANGE", { priorOorEvents: priorOor }, cfg);
-      if (cd) setCooldown(db, position.pool, now + cd.ms, cd.reason);
+      if (cd) setCooldown(db, position.base_mint, now + cd.ms, cd.reason);
       return;
     }
   });

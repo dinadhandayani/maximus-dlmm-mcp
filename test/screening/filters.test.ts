@@ -15,7 +15,7 @@ const ok: ScreenPool = {
 };
 
 const noEx: Exclusions = {
-  now: 2_000_000, occupiedPools: new Set(), occupiedMints: new Set(), cooldownPools: new Set(),
+  now: 2_000_000, occupiedPools: new Set(), occupiedMints: new Set(), cooldownMints: new Set(),
   watchlistPools: new Set(), isBlacklisted: () => false, isBlocklisted: () => false,
 };
 
@@ -61,7 +61,7 @@ test("token age filters", () => {
 test("exclusions reject", () => {
   expect(rejectReason(ok, cfg, { ...noEx, occupiedPools: new Set(["PoolA"]) })).toMatch(/position/i);
   expect(rejectReason(ok, cfg, { ...noEx, occupiedMints: new Set(["MintX"]) })).toMatch(/holding/i);
-  expect(rejectReason(ok, cfg, { ...noEx, cooldownPools: new Set(["PoolA"]) })).toMatch(/cooldown/i);
+  expect(rejectReason(ok, cfg, { ...noEx, cooldownMints: new Set(["MintX"]) })).toMatch(/cooldown/i);
   expect(rejectReason(ok, cfg, { ...noEx, watchlistPools: new Set(["PoolA"]) })).toMatch(/watchlist/i);
   expect(rejectReason(ok, cfg, { ...noEx, isBlacklisted: (m) => m === "MintX" })).toMatch(/blacklist/i);
   expect(rejectReason(ok, cfg, { ...noEx, isBlocklisted: (d) => d === "DevA" })).toMatch(/block/i);

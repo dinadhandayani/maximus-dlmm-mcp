@@ -72,6 +72,9 @@ export function derivePositionState(
   // (price pumped through the top). 0 on unresolved value — fail-safe so the
   // all-quote exit never fires on broken valuation.
   const quoteFrac = onChain.currentValueSol > 0 ? onChain.quoteAmount / onChain.currentValueSol : 0;
+  // OOR direction: "none" = in range, "above" = pumped past upper bin (all quote),
+  // "below" = dumped past lower bin (all base). Derived from bin position, not amounts.
+  const oorDirection = onChain.inRange ? "none" : onChain.activeBin > onChain.upperBin ? "above" : "below";
   return {
     pnlPct,
     peakPnlPct,
@@ -81,5 +84,6 @@ export function derivePositionState(
     minutesOpen,
     quoteFrac,
     skipOor,
+    oorDirection,
   };
 }

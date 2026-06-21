@@ -33,7 +33,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshots_pos_ts ON snapshots(position_id, ts);
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts INTEGER NOT NULL,
-  actor TEXT NOT NULL CHECK (actor IN ('guardian', 'harness')),
+  actor TEXT NOT NULL CHECK (actor IN ('guardian', 'harness', 'agent')),
   action TEXT NOT NULL,
   pool TEXT,
   position_id TEXT,
@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS pool_memory (
 );
 
 CREATE TABLE IF NOT EXISTS cooldowns (
-  pool TEXT PRIMARY KEY,
+  base_mint TEXT PRIMARY KEY,
   expires_at INTEGER NOT NULL,
   reason TEXT NOT NULL DEFAULT ''
 );
@@ -85,12 +85,52 @@ CREATE TABLE IF NOT EXISTS watchlist (
   added_at INTEGER NOT NULL,
   last_checked_at INTEGER
 );
+
+CREATE TABLE IF NOT EXISTS journals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL UNIQUE,
+  wins TEXT NOT NULL DEFAULT '',
+  losses TEXT NOT NULL DEFAULT '',
+  patterns TEXT NOT NULL DEFAULT '',
+  lessons TEXT NOT NULL DEFAULT '',
+  market_ctx TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_journals_date ON journals(date);
+
+CREATE TABLE IF NOT EXISTS position_outcomes (
+  position_id TEXT PRIMARY KEY,
+  pool TEXT NOT NULL,
+  symbol TEXT,
+  category TEXT,
+  strategy TEXT,
+  deploy_sol REAL,
+  bins_lower INTEGER,
+  bins_upper INTEGER,
+  deploy_tvl_usd REAL,
+  deploy_vol24h REAL,
+  deploy_yield_pct REAL,
+  deploy_mcap REAL,
+  deploy_holders INTEGER,
+  deploy_organic REAL,
+  exit_reason TEXT,
+  final_pnl_pct REAL,
+  peak_pnl_pct REAL,
+  duration_hours REAL,
+  claimed_fees_sol REAL,
+  close_vol24h REAL,
+  close_tvl_usd REAL,
+  lessons TEXT,
+  grade TEXT,
+  created_at INTEGER NOT NULL
+);
 `;
 
 export function applySchema(db: Database): void {
   db.exec(SCHEMA_SQL);
   migratePositionsClaimedFees(db);
   migrateWatchlistTriggerColumn(db);
+  migrateCooldownsPoolToBaseMint(db);
 }
 
 /** Add claimed_fees_sol to positions tables created before this column existed.
@@ -110,5 +150,18 @@ function migrateWatchlistTriggerColumn(db: Database): void {
   const names = cols.map((c) => c.name);
   if (names.includes("trigger_vol24h_usd") && !names.includes("trigger_vol_usd")) {
     db.exec("ALTER TABLE watchlist RENAME COLUMN trigger_vol24h_usd TO trigger_vol_usd");
+  }
+}
+
+/** Rename cooldowns.pool → cooldowns.base_mint on DBs created before the schema
+ *  was updated to use base_mint. Idempotent: only renames when the old column is
+ *  present and the new one is absent. The code (activeCooldownMints) queries
+ *  base_mint, so without this migration screening_context fails with
+ *  "no such column: base_mint". */
+function migrateCooldownsPoolToBaseMint(db: Database): void {
+  const cols = db.prepare("PRAGMA table_info(cooldowns)").all() as { name: string }[];
+  const names = cols.map((c) => c.name);
+  if (names.includes("pool") && !names.includes("base_mint")) {
+    db.exec("ALTER TABLE cooldowns RENAME COLUMN pool TO base_mint");
   }
 }

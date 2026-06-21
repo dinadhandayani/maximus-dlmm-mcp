@@ -9,6 +9,8 @@ const cfg: RuleConfig = {
   trailingActivationPct: 0, // arm trailing at any positive peak (legacy behavior)
   trailingMinExitPct: 0, // never realize a loss via trailing
   oorWaitMinutes: 30,
+  oorAllQuoteWaitMinutes: 30,
+  oorAllBaseWaitMinutes: 180, // longer wait for all-base (chasing dumps is worse)
   lowYieldThreshold: 0.05,
   lowYieldGraceMinutes: 60,
 };
@@ -22,6 +24,7 @@ const healthy: PositionState = {
   feePerTvl24h: 0.2,
   minutesOpen: 120,
   quoteFrac: 0.5, // mixed inventory by default (not all-quote)
+  oorDirection: "none",
 };
 
 test("STAY when no rule fires", () => {
@@ -134,46 +137,42 @@ test("priority: TRAILING_TP beats OUT_OF_RANGE", () => {
 
 test("priority: OUT_OF_RANGE beats LOW_YIELD", () => {
   const d = evaluateRules(
-    { ...healthy, inRange: false, minutesOutOfRange: 40, feePerTvl24h: 0.0, minutesOpen: 200 },
+    { ...healthy, inRange: false, minutesOutOfRange: 40, feePerTvl24h: 0.0, minutesOpen: 200, oorDirection: "below" },
     cfg,
   );
-  expect(d.rule).toBe("OUT_OF_RANGE");
-});
-
-test("OOR_ALL_QUOTE closes (not rebalance) when out of range and fully quote", () => {
-  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 30, quoteFrac: 0.98 }, cfg);
-  expect(d.rule).toBe("OOR_ALL_QUOTE");
-  expect(d.action).toBe("CLOSE");
-});
-
-test("OUT_OF_RANGE rebalances (not all-quote close) when inventory is mixed", () => {
-  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 30, quoteFrac: 0.97 }, cfg);
   expect(d.rule).toBe("OUT_OF_RANGE");
   expect(d.action).toBe("REBALANCE");
 });
 
-test("OOR_ALL_BASE closes (not rebalance) when out of range and fully base (token)", () => {
-  // price dumped through the bottom → position fully converted to base token.
-  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 30, quoteFrac: 0.02 }, cfg);
+test("OOR_ALL_QUOTE closes (not rebalance) when pumped past upper bin", () => {
+  // activeBin > upperBin → mathematically all-quote (SOL)
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 30, oorDirection: "above" }, cfg);
+  expect(d.rule).toBe("OOR_ALL_QUOTE");
+  expect(d.action).toBe("CLOSE");
+});
+
+test("OOR_ALL_BASE closes (not rebalance) when dumped past lower bin for long enough", () => {
+  // activeBin < lowerBin → mathematically all-base (token). Takes 180m before closing.
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 180, oorDirection: "below" }, cfg);
   expect(d.rule).toBe("OOR_ALL_BASE");
   expect(d.action).toBe("CLOSE");
 });
 
-test("OUT_OF_RANGE rebalances (not all-base close) when still partly quote", () => {
-  // just above the all-base threshold → mixed inventory, still re-centers.
-  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 30, quoteFrac: 0.03 }, cfg);
+test("OUT_OF_RANGE rebalances (not closes) when dumped but before all-base threshold", () => {
+  // Dumped past lower bin at 30m → rebalance, not close yet (OOR_ALL_BASE needs 180m)
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 30, oorDirection: "below" }, cfg);
   expect(d.rule).toBe("OUT_OF_RANGE");
   expect(d.action).toBe("REBALANCE");
 });
 
 test("OOR_ALL_BASE does NOT fire before the wait elapses", () => {
-  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 29, quoteFrac: 0 }, cfg);
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 29, oorDirection: "below" }, cfg);
   expect(d.rule).not.toBe("OOR_ALL_BASE");
   expect(d.action).toBe("STAY");
 });
 
 test("OOR_ALL_BASE is skipped when skipOor is set (token-side positions)", () => {
-  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 60, quoteFrac: 0, skipOor: true }, cfg);
+  const d = evaluateRules({ ...healthy, inRange: false, minutesOutOfRange: 60, oorDirection: "below", skipOor: true }, cfg);
   expect(d.rule).not.toBe("OOR_ALL_BASE");
   expect(d.action).toBe("STAY");
 });
@@ -181,10 +180,6 @@ test("OOR_ALL_BASE is skipped when skipOor is set (token-side positions)", () =>
 test("priority: STOP_LOSS beats OOR_ALL_BASE", () => {
   const d = evaluateRules({ ...healthy, pnlPct: -25, inRange: false, minutesOutOfRange: 60, quoteFrac: 0 }, cfg);
   expect(d.rule).toBe("STOP_LOSS");
-});
-
-test("OOR_ALL_BASE imposes no cooldown", () => {
-  expect(deriveCooldown("OOR_ALL_BASE", { priorOorEvents: 5 }, cdCfg)).toBeNull();
 });
 
 test("OOR_ALL_QUOTE does NOT fire while in range", () => {
@@ -210,10 +205,6 @@ test("priority: STOP_LOSS beats OOR_ALL_QUOTE", () => {
   expect(d.rule).toBe("STOP_LOSS");
 });
 
-test("OOR_ALL_QUOTE imposes no cooldown", () => {
-  expect(deriveCooldown("OOR_ALL_QUOTE", { priorOorEvents: 5 }, cdCfg)).toBeNull();
-});
-
 test("decision carries reason and metrics", () => {
   const d = evaluateRules({ ...healthy, pnlPct: -30 }, cfg);
   expect(d.reason.length).toBeGreaterThan(0);
@@ -223,6 +214,9 @@ test("decision carries reason and metrics", () => {
 const cdCfg: CooldownConfig = {
   lowYieldCooldownMs: 4 * 60 * 60 * 1000,
   repeatOorCooldownMs: 12 * 60 * 60 * 1000,
+  stopLossCooldownMs: 6 * 60 * 60 * 1000,
+  takeProfitCooldownMs: 3 * 60 * 60 * 1000,
+  defaultCloseCooldownMs: 3 * 60 * 60 * 1000,
 };
 
 test("LOW_YIELD yields a low_yield cooldown", () => {
@@ -240,10 +234,29 @@ test("OUT_OF_RANGE imposes repeat_oor cooldown on the third event", () => {
   expect(cd).toEqual({ ms: cdCfg.repeatOorCooldownMs, reason: "repeat_oor" });
 });
 
-test("STOP_LOSS, TAKE_PROFIT and TRAILING_TP impose no cooldown", () => {
-  expect(deriveCooldown("STOP_LOSS", { priorOorEvents: 5 }, cdCfg)).toBeNull();
-  expect(deriveCooldown("TAKE_PROFIT", { priorOorEvents: 5 }, cdCfg)).toBeNull();
-  expect(deriveCooldown("TRAILING_TP", { priorOorEvents: 5 }, cdCfg)).toBeNull();
+test("STOP_LOSS yields stop_loss cooldown", () => {
+  const cd = deriveCooldown("STOP_LOSS", { priorOorEvents: 5 }, cdCfg);
+  expect(cd).toEqual({ ms: cdCfg.stopLossCooldownMs, reason: "stop_loss" });
+});
+
+test("TAKE_PROFIT yields take_profit cooldown", () => {
+  const cd = deriveCooldown("TAKE_PROFIT", { priorOorEvents: 5 }, cdCfg);
+  expect(cd).toEqual({ ms: cdCfg.takeProfitCooldownMs, reason: "take_profit" });
+});
+
+test("TRAILING_TP yields take_profit cooldown", () => {
+  const cd = deriveCooldown("TRAILING_TP", { priorOorEvents: 5 }, cdCfg);
+  expect(cd).toEqual({ ms: cdCfg.takeProfitCooldownMs, reason: "take_profit" });
+});
+
+test("OOR_ALL_QUOTE yields oor_close cooldown", () => {
+  const cd = deriveCooldown("OOR_ALL_QUOTE", { priorOorEvents: 5 }, cdCfg);
+  expect(cd).toEqual({ ms: cdCfg.defaultCloseCooldownMs, reason: "oor_close" });
+});
+
+test("OOR_ALL_BASE yields oor_close cooldown", () => {
+  const cd = deriveCooldown("OOR_ALL_BASE", { priorOorEvents: 5 }, cdCfg);
+  expect(cd).toEqual({ ms: cdCfg.defaultCloseCooldownMs, reason: "oor_close" });
 });
 
 test("non-finite pnlPct does not silently report a clean STAY", () => {
@@ -305,4 +318,5 @@ test("negative trailingMinExitPct restores pure drop-from-peak (legacy)", () => 
   const c = { ...cfg, trailingDropPct: 3, trailingMinExitPct: -100 };
   const d = evaluateRules({ ...healthy, peakPnlPct: 6, pnlPct: -5 }, c);
   expect(d.rule).toBe("TRAILING_TP");
+  expect(d.action).toBe("CLOSE");
 });

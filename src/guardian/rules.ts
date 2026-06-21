@@ -69,34 +69,29 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
     };
   }
 
-  // 4. OOR_ALL_QUOTE — out of range and fully converted to quote (all-SOL, e.g.
-  // price pumped through the top). Take the SOL and leave; do NOT rebalance back
-  // into a just-pumped token at a higher price. Re-entry is the harness's job.
+  // 4. OOR_ALL_QUOTE — out of range past the UPPER bin (price pumped through top).
+  // Mathematically must be all-SOL; take it and leave. Do NOT rebalance back into
+  // a just-pumped token at higher price. Re-entry is harness's job.
   // Beats the OUT_OF_RANGE rebalance below; same skip/wait gating.
-  if (!s.skipOor && !s.inRange && s.minutesOutOfRange >= c.oorWaitMinutes && s.quoteFrac >= 0.98) {
+  if (!s.skipOor && s.oorDirection === "above" && s.minutesOutOfRange >= c.oorAllQuoteWaitMinutes) {
     return {
       action: "CLOSE",
       rule: "OOR_ALL_QUOTE",
-      reason: `out of range ${s.minutesOutOfRange}min and all quote (${s.quoteFrac} >= 0.98) — taking SOL`,
-      metrics: { minutesOutOfRange: s.minutesOutOfRange, oorWaitMinutes: c.oorWaitMinutes, quoteFrac: s.quoteFrac },
+      reason: `pumped past upper bin ${s.minutesOutOfRange}min ago (>= ${c.oorAllQuoteWaitMinutes}min) — taking SOL`,
+      metrics: { minutesOutOfRange: s.minutesOutOfRange, oorAllQuoteWaitMinutes: c.oorAllQuoteWaitMinutes },
     };
   }
 
-  // 4b. OOR_ALL_BASE — out of range and fully converted to base (all-token, e.g.
-  // price dumped through the bottom). Take what's left and leave; do NOT rebalance
-  // down into the just-dumped token (re-centering would close at the bottom and
-  // redeploy lower — chasing the dump). STOP_LOSS guards loss before this; re-entry
-  // is the harness's job. Mirror of OOR_ALL_QUOTE, beats the OUT_OF_RANGE rebalance.
-  // Safe against broken valuation: quoteFrac is forced to 0 only when value is
-  // unresolved (state.ts), but the cycle skips base-heavy positions with an
-  // unresolved price BEFORE reaching here (cycle.ts), so 0 here means genuinely
-  // all-base, never a fabricated value.
-  if (!s.skipOor && !s.inRange && s.minutesOutOfRange >= c.oorWaitMinutes && s.quoteFrac <= 0.02) {
+  // 4b. OOR_ALL_BASE — out of range past the LOWER bin (price dumped through bottom).
+  // Mathematically must be all-token; take what's left and leave. Do NOT rebalance
+  // down into the just-dumped token (chasing the dump). STOP_LOSS guards loss before
+  // this; re-entry is harness's job. Mirror of OOR_ALL_QUOTE, beats OUT_OF_RANGE.
+  if (!s.skipOor && s.oorDirection === "below" && s.minutesOutOfRange >= c.oorAllBaseWaitMinutes) {
     return {
       action: "CLOSE",
       rule: "OOR_ALL_BASE",
-      reason: `out of range ${s.minutesOutOfRange}min and all base (${s.quoteFrac} <= 0.02) — taking SOL, not chasing the dump`,
-      metrics: { minutesOutOfRange: s.minutesOutOfRange, oorWaitMinutes: c.oorWaitMinutes, quoteFrac: s.quoteFrac },
+      reason: `dumped past lower bin ${s.minutesOutOfRange}min ago (>= ${c.oorAllBaseWaitMinutes}min) — taking SOL, not chasing the dump`,
+      metrics: { minutesOutOfRange: s.minutesOutOfRange, oorAllBaseWaitMinutes: c.oorAllBaseWaitMinutes },
     };
   }
 
@@ -127,15 +122,26 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
 }
 
 /**
- * Derive the cooldown to apply to a pool after the guardian executes `rule`.
+ * Derive the cooldown to apply to a token after the guardian executes `rule`.
  * `priorOorEvents` is how many OUT_OF_RANGE events the pool has already had
  * (this evaluation makes it priorOorEvents + 1). Returns null for no cooldown.
+ *
+ * Cooldown is per-token (base_mint), not per-pool.
  */
 export function deriveCooldown(
   rule: RuleType,
   ctx: { priorOorEvents: number },
   c: CooldownConfig,
 ): CooldownSpec | null {
+  if (rule === "STOP_LOSS") {
+    return { ms: c.stopLossCooldownMs, reason: "stop_loss" };
+  }
+  if (rule === "TAKE_PROFIT" || rule === "TRAILING_TP") {
+    return { ms: c.takeProfitCooldownMs, reason: "take_profit" };
+  }
+  if (rule === "OOR_ALL_QUOTE" || rule === "OOR_ALL_BASE") {
+    return { ms: c.defaultCloseCooldownMs, reason: "oor_close" };
+  }
   if (rule === "LOW_YIELD") {
     return { ms: c.lowYieldCooldownMs, reason: "low_yield" };
   }
@@ -146,5 +152,5 @@ export function deriveCooldown(
     }
     return null;
   }
-  return null; // STOP_LOSS, TAKE_PROFIT, TRAILING_TP
+  return null;
 }

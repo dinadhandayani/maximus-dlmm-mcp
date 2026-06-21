@@ -9,12 +9,17 @@ export interface RuntimeConfig {
   trailingActivationPct: number; // trailing arms only after peak >= this (0 = any positive peak)
   trailingMinExitPct: number; // trailing only closes while pnl >= this (0 = never realize a loss; negative = legacy pure drop)
   oorWaitMinutes: number;   // minutes out-of-range before rebalance
+  oorAllQuoteWaitMinutes: number; // OOR_ALL_QUOTE close threshold (all-SOL, e.g. pumped past range)
+  oorAllBaseWaitMinutes: number;  // OOR_ALL_BASE close threshold (all-token, e.g. dumped past range)
   settleGraceMinutes: number; // min position age before exits may fire (skip while a fresh deploy's on-chain value is unsettled → fabricated ~-100% pnl)
   lowYieldThreshold: number; // min fee/tvl 24h
   lowYieldGraceMinutes: number; // min position age before LOW_YIELD can fire
   rebalanceSlippageBps: number;
   lowYieldCooldownMs: number;
   repeatOorCooldownMs: number;
+  stopLossCooldownMs: number;      // token-level cooldown after stop-loss
+  takeProfitCooldownMs: number;    // token-level cooldown after take-profit
+  defaultCloseCooldownMs: number;  // token-level cooldown for other closes (rebalance, thesis-break, etc.)
   guardianIntervalMs: number;
   minSwapSol: number;           // min SOL value of a claimed base fee before auto-swapping it (dust guard)
   swapSettleAttempts: number;   // max wallet-balance reads when waiting for freed base to settle post close/claim (indexer lag)
@@ -48,12 +53,17 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   trailingActivationPct: 0, // arm trailing at any positive peak (legacy behavior)
   trailingMinExitPct: 0, // never realize a loss via trailing
   oorWaitMinutes: 30,
+  oorAllQuoteWaitMinutes: 30,
+  oorAllBaseWaitMinutes: 180,
   settleGraceMinutes: 3,
   lowYieldThreshold: 0.005,
   lowYieldGraceMinutes: 60,
   rebalanceSlippageBps: 100,
   lowYieldCooldownMs: 4 * 60 * 60 * 1000,
   repeatOorCooldownMs: 12 * 60 * 60 * 1000,
+  stopLossCooldownMs: 6 * 60 * 60 * 1000,      // 6 hours
+  takeProfitCooldownMs: 3 * 60 * 60 * 1000,    // 3 hours
+  defaultCloseCooldownMs: 3 * 60 * 60 * 1000,  // 3 hours
   guardianIntervalMs: 90 * 1000,
   minSwapSol: 0.01,
   swapSettleAttempts: 5,

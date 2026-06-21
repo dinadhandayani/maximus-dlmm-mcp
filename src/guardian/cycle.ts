@@ -13,7 +13,9 @@ import { executeDecision } from "./executor.js";
 import { PAPER_PREFIX } from "./paper.js";
 import type { MeteoraPnlEntry } from "../chain/types.js";
 
-const SNAPSHOT_LOOKBACK = 240;
+// Keep enough snapshots to calculate OOR streak for the longest wait time.
+// OOR_ALL_BASE waits 180min, at 10s interval = 1080 snapshots. Add margin for safety.
+const SNAPSHOT_LOOKBACK = 1500;
 
 /**
  * One guardian management pass: for each open position with on-chain data, record
@@ -138,6 +140,37 @@ export async function runGuardianCycle(
     if (decision.metrics.invalid === true) {
       continue;
     }
-    await executeDecision(ctx, db, mutex, deps, position, decision, state.pnlPct, now);
+
+    // DIAGNOSTIC: log OOR direction for debugging
+    if (!state.inRange && decision.action === "STAY") {
+      appendDecision(db, {
+        ts: now,
+        actor: "guardian",
+        action: "DIAGNOSTIC",
+        pool: position.pool,
+        position_id: position.id,
+        summary: "OOR but STAY",
+        reason: `oorDirection=${state.oorDirection}, minutesOutOfRange=${state.minutesOutOfRange}m, waiting for ${state.oorDirection === "above" ? cfg.oorAllQuoteWaitMinutes : state.oorDirection === "below" ? cfg.oorAllBaseWaitMinutes : cfg.oorWaitMinutes}min threshold`,
+        metrics: { minutesOutOfRange: state.minutesOutOfRange, oorDirection: state.oorDirection },
+      });
+    }
+
+    // CRITICAL: wrap executeDecision in try-catch so one failing position doesn't
+    // crash the entire cycle. Log the error and continue with remaining positions.
+    try {
+      await executeDecision(ctx, db, mutex, deps, position, decision, state.pnlPct, now);
+    } catch (error) {
+      // Record the failure but don't crash the cycle
+      appendDecision(db, {
+        ts: now,
+        actor: "guardian",
+        action: "ERROR",
+        pool: position.pool,
+        position_id: position.id,
+        summary: "executeDecision failed",
+        reason: error instanceof Error ? error.message : String(error),
+        metrics: { error: true },
+      });
+    }
   }
 }

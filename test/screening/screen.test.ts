@@ -43,7 +43,7 @@ test("excludes occupied pools, occupied mints, cooldowns, blacklist, blocklist",
   expect(out.candidates).toHaveLength(0);
 
   db = openDb(":memory:");
-  setCooldown(db, "PoolA", 5000, "x");
+  setCooldown(db, "MintX", 5000, "x");
   out = await screenPools(ctx, db, { now: 1000 });
   expect(out.candidates).toHaveLength(0);
 

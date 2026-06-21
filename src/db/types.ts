@@ -1,5 +1,5 @@
 export type PositionStatus = "open" | "closed";
-export type DecisionActor = "guardian" | "harness";
+export type DecisionActor = "guardian" | "harness" | "agent";
 
 export interface PositionRow {
   id: string;
@@ -64,4 +64,15 @@ export interface WatchlistRow {
   note: string;
   added_at: number;
   last_checked_at: number | null;
+}
+
+export interface JournalRow {
+  id: number;
+  date: string;
+  wins: string;
+  losses: string;
+  patterns: string;
+  lessons: string;
+  market_ctx: string;
+  created_at: number;
 }

@@ -27,6 +27,7 @@ export interface PositionState {
   minutesOpen: number;       // age of the position in minutes
   quoteFrac: number;         // quote (SOL) share of total position value, 0..1; 1 = all-SOL (pumped out the top)
   skipOor?: boolean; // true for single-side token positions that are out of range by design
+  oorDirection: "none" | "above" | "below"; // which side we're OOR on: none=in-range, above=pumped past top, below=dumped past bottom
 }
 
 /** The subset of runtime config the rule engine reads. */
@@ -38,6 +39,8 @@ export type RuleConfig = Pick<
   | "trailingActivationPct"
   | "trailingMinExitPct"
   | "oorWaitMinutes"
+  | "oorAllQuoteWaitMinutes"
+  | "oorAllBaseWaitMinutes"
   | "lowYieldThreshold"
   | "lowYieldGraceMinutes"
 >;
@@ -57,4 +60,11 @@ export interface CooldownSpec {
 }
 
 /** Config subset for cooldown derivation. */
-export type CooldownConfig = Pick<RuntimeConfig, "lowYieldCooldownMs" | "repeatOorCooldownMs">;
+export type CooldownConfig = Pick<
+  RuntimeConfig,
+  | "lowYieldCooldownMs"
+  | "repeatOorCooldownMs"
+  | "stopLossCooldownMs"
+  | "takeProfitCooldownMs"
+  | "defaultCloseCooldownMs"
+>;

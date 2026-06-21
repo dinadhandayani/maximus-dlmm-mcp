@@ -1,7 +1,7 @@
 import type { Database } from "better-sqlite3";
 import type { ChainContext } from "../chain/context.js";
 import { listOpenPositions } from "../db/repos/positions.js";
-import { activeCooldownPools } from "../db/repos/cooldowns.js";
+import { activeCooldownMints } from "../db/repos/cooldowns.js";
 import { isBlacklisted, isBlocklisted } from "../db/repos/lists.js";
 import { listWatch } from "../db/repos/watchlist.js";
 import { discoverPools } from "./discovery.js";
@@ -47,7 +47,7 @@ export async function screenPools(
     now,
     occupiedPools: new Set(open.map((p) => p.pool)),
     occupiedMints: new Set(open.map((p) => p.base_mint)),
-    cooldownPools: new Set(activeCooldownPools(db, now)),
+    cooldownMints: new Set(activeCooldownMints(db, now)),
     watchlistPools: new Set(listWatch(db).map((w) => w.pool)),
     isBlacklisted: (m) => isBlacklisted(db, m),
     isBlocklisted: (d) => isBlocklisted(db, d),

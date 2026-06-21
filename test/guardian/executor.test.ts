@@ -95,7 +95,7 @@ test("LOW_YIELD close sets a cooldown", async () => {
   const d = deps();
   const ly: RuleDecision = { action: "CLOSE", rule: "LOW_YIELD", reason: "low", metrics: {} };
   await executeDecision(ctx, db, createMutex(), d, getPosition(db, "pos1")!, ly, 1, 1000);
-  expect(isOnCooldown(db, "PoolA", 1000)).toBe(true);
+  expect(isOnCooldown(db, "MintX", 1000)).toBe(true);
 });
 
 test("countPriorOorEvents counts prior REBALANCE decisions for the pool", () => {

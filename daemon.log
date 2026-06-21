@@ -1,0 +1,22 @@
+
+> maximus@0.1.0 start
+> node dist/daemon.js
+
+(node:3858980) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+maximus daemon up — MCP on 8080, guardian every 10000ms, DRY_RUN=false, PAPER=false
+[swap] 8J69rb→So1111 amount=6361.882651 starting
+[swap] 8J69rb→So1111 amount=6361.882651 decimals=6 amountStr=6361882651 hasJupKey=true
+[swap] 8J69rb→So1111 amount=6361.882651 host=https://api.jup.ag
+[swap] 8J69rb→So1111 amount=6361.882651 order ok, signing + executing
+[swap] 8J69rb→So1111 amount=6361.882651 execute not succeeded: status=Success error=- code=0 sig=3NpQ1qbChvpViDzRhaEipBsbwL6tzDZuGKpPLT3NwLsZNVerawR2CYxv93y1yHgaRXmBPmeg24C7g1HDXb7w561U
+[swap] B6f27E→So1111 amount=41514.710456 starting
+[swap] B6f27E→So1111 amount=41514.710456 decimals=6 amountStr=41514710456 hasJupKey=true
+[swap] B6f27E→So1111 amount=41514.710456 host=https://api.jup.ag
+[swap] B6f27E→So1111 amount=41514.710456 order ok, signing + executing
+[swap] B6f27E→So1111 amount=41514.710456 execute not succeeded: status=Success error=- code=0 sig=3qxjg5j1WVpmNnd3SqgRUT1nv9hCHw72Enpym4QQBpWrnFtCKtKzfx6mSt55bXndiGEYVLGBwT7KkyhZyW2Sa5px
+[swap] J4Y92j→So1111 amount=20253.854898 starting
+[swap] J4Y92j→So1111 amount=20253.854898 decimals=6 amountStr=20253854898 hasJupKey=true
+[swap] J4Y92j→So1111 amount=20253.854898 host=https://api.jup.ag
+[swap] J4Y92j→So1111 amount=20253.854898 order ok, signing + executing
+[swap] J4Y92j→So1111 amount=20253.854898 execute not succeeded: status=Success error=- code=0 sig=nngJ4Jh6e5S11pb79UjGsHUTX2SJKqrDqWDpbrmjqKH71jHQxUVmg4RyEhuSS1swT2naasi3d8Z5ENpcFEk4Muo

@@ -80,7 +80,7 @@ export interface Exclusions {
   now: number;
   occupiedPools: Set<string>;
   occupiedMints: Set<string>;
-  cooldownPools: Set<string>;
+  cooldownMints: Set<string>; // tokens on cooldown (per-token, not per-pool)
   /** Pools already on the watchlist — owned by the watchlist lane, so the
    *  screening lane must not surface (and thus never re-deploy) them. */
   watchlistPools: Set<string>;
