@@ -5,7 +5,10 @@ import { beforeEach } from "vitest";
 // reuse the same pool address. Clear it before every test so each case sees a
 // cold cache (and therefore the fetchImpl it set up, not a prior test's).
 import { _clearPoolRowCache } from "../../src/screening/feeMetrics.js";
+// Same pattern for the candles module (GeckoTerminal OHLCV fetches).
+import { _clearCandleCache } from "../../src/screening/candles.js";
 
 beforeEach(() => {
   _clearPoolRowCache();
+  _clearCandleCache();
 });

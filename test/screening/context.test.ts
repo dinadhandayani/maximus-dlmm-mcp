@@ -43,14 +43,35 @@ test("bundles wallet + sizing + gates + compact shortlist (no priceTrend/score)"
   expect(out.shortlist).toHaveLength(1);
   const p = out.shortlist[0];
   expect(p).toMatchObject({ pool: "PoolA", baseMint: "MintX", symbol: "X-SOL", tvl: 50000, feeTvl: 0.1, binStep: 100, holders: 1000, warnings: false });
+  // organic scores are forwarded so the harness can judge manipulation risk
+  expect(typeof p.organic).toBe("number");
+  expect(typeof p.quoteOrganic).toBe("number");
+  // tokenAgeH: base-token age in hours (null when unknown) — explicitly named
+  // to avoid confusion with pool age; the source is token_x.created_at.
+  expect(p).toHaveProperty("tokenAgeH");
+  // fee24hUsd: absolute daily fee in USD (feeTvl ratio × TVL / 100)
+  expect(typeof p.fee24hUsd).toBe("number");
+  expect(p.fee24hUsd).toBeGreaterThanOrEqual(0);
   // distilled: verbose fields stripped
   expect(p).not.toHaveProperty("priceTrend");
   expect(p).not.toHaveProperty("score");
+  expect(p).not.toHaveProperty("ageH"); // renamed to tokenAgeH
   // advisory bin suggestion is folded in (sol-side default), scaled by the pool's volatility
   expect(p.suggestedBins).toBeDefined();
   expect(p.suggestedBins.binsAbove).toBe(0); // sol-side
   expect(p.suggestedBins.binsBelow).toBeGreaterThanOrEqual(35);
   expect(p.suggestedBins.basis).toMatch(/vol=/i);
+  // PVP flag may be undefined (pool not in top-K, or no rival) but never throws;
+  // when present it carries a valid risk level + symbol.
+  if (p.pvpRisk !== undefined) {
+    expect(["none", "high"]).toContain(p.pvpRisk.risk);
+  }
+  // Indicators are opt-in (default disabled); when undefined that's expected.
+  // When present, the entry preset result must carry confirmed + reason.
+  if (p.indicators !== undefined) {
+    expect(typeof p.indicators.entry.confirmed).toBe("boolean");
+    expect(typeof p.indicators.entry.reason).toBe("string");
+  }
 });
 
 test("wallet read failure is fail-safe → freeSol 0, shortlist still built", async () => {

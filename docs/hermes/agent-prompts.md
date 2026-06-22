@@ -65,10 +65,12 @@ EVERY RUN, in order:
 2. get_wallet_balance. If free SOL is below the smallest viable position, log "no capital" and STOP — deploy nothing.
 3. get_config + get_sizing for the current hard size caps. Never plan a size sizingGuard would reject.
 4. DISCOVER: screen_pools (limit 20). This is your candidate POOL list (DLMM-specific: feeTvl, organic, volume, holders, priceTrend, bin step, age). Reject anything matching a known-loser pattern from the playbook.
+4b. PVP CHECK: if screening_context flagged a shortlist pool with `pvpRisk: "high"` (its base token shares an exact symbol with a rival token that has real liquidity + holders), cross-verify the rival with gmgn-token before proceeding. Skip if the rival is clearly dominant or if both are copycats riding a viral name — diluted attention + liquidity-split is a known pump-and-dump / confusion pattern. A dominant token that merely shares a symbol with a dead rival can still pass; the flag is advisory, not a hard reject.
 5. CROSS-CHECK NARRATIVE & REGIME with gmgn-market: is the token actually trending / has momentum, or dead? Drop pools whose token shows no real demand. Use this to classify the market regime (dumping / ranging / trending-up).
 6. For the top 3-4 survivors, run the SAFETY GATE per token with gmgn-token:
    - Reject if: honeypot, rug score high (treat >0.3 as hard reject, tune from playbook), not open-source, liquidity thin or dev-controlled, holders dominated by bundlers/dev/rat traders. GMGN safety OVERRIDES a tempting yield — a high feeTvl on a ruggable token is a trap.
 7. For tokens that PASS safety, confirm CONVICTION with gmgn-track: are smart-money / credible KOL wallets buying (not dumping)? Smart-money exiting = downgrade or skip.
+7b. CHART INDICATORS (if `screening_context` returned `indicators` on the pool): cross-check `indicators.entry.confirmed`. A confirmed preset (e.g. supertrend_break bullish) ADDS conviction; an unconfirmed preset on a marginal pool is a reason to downgrade or wait. This is advisory timing — never override safety (step 6) or smart-money (step 7) signals.
 8. NARRATIVE DEEP-READ (top 1-2 finalists only): combine THREE sources and cross-verify —
    - quick web search (token name + "Solana" + recent days) for fresh narrative/news/sentiment,
    - get_token_narrative (Maximus),

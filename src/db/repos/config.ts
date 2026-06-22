@@ -45,6 +45,14 @@ export interface RuntimeConfig {
   // ── boot-time reconciliation (see guardian/reconcile.ts) ──
   reconcileGraceMinutes: number; // min position age before a null account may be reconciled closed (RPC-lag guard; <=0 → fallback 10)
   reconcileRePollMs: number;     // delay before re-confirming a null account read (indexer lag catch-up; <=0 → 2000)
+  // ── chart indicators (advisory; see strategy/indicators.ts + screening_context) ──
+  indicatorsEnabled: boolean;    // master toggle (opt-in; default false)
+  indicatorPreset: string;       // entry preset: supertrend_break | rsi_reversal | bollinger_reversion | rsi_plus_supertrend | supertrend_or_rsi | bb_plus_rsi | fibo_reclaim | fibo_reject
+  indicatorInterval: string;     // candle interval: "5m" | "15m"
+  indicatorCandles: number;      // candles to fetch per pool (default 298)
+  rsiLength: number;             // RSI period (default 2)
+  rsiOversold: number;           // RSI oversold threshold for entry (default 30)
+  rsiOverbought: number;         // RSI overbought threshold for exit (default 80)
   // ── bin suggestion (advisory; see strategy/bins.ts + screening_context shortlist) ──
   minBins: number;              // floor for volatility-scaled bin suggestion (single-side span)
   maxBins: number;              // ceiling for the suggestion (>=69 triggers the wide-range chunked deploy path)
@@ -89,6 +97,13 @@ export const DEFAULT_CONFIG: RuntimeConfig = {
   watchlistTtlHours: 24,
   reconcileGraceMinutes: 10,  // skip reconcile on positions younger than this (RPC indexer lag)
   reconcileRePollMs: 2000,    // re-confirm a null account read after this delay
+  indicatorsEnabled: false,   // opt-in; chart-indicator advisory in screening_context
+  indicatorPreset: "supertrend_break",
+  indicatorInterval: "5m",
+  indicatorCandles: 298,
+  rsiLength: 2,
+  rsiOversold: 30,
+  rsiOverbought: 80,
   minBins: 35,              // mirrors Meridian MIN_SAFE_BINS_BELOW
   maxBins: 69,              // wide-range (>69) would force the chunked deploy path
   volatilitySaturation: 5,  // vol index ~5 = high volatility → maxBins (Meteora scale ~0-10)
