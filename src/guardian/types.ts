@@ -10,8 +10,10 @@ export type RuleType =
   | "OUT_OF_RANGE"
   | "LOW_YIELD";
 
-/** What the guardian should do with a position this tick. */
-export type ActionType = "CLOSE" | "REBALANCE" | "STAY";
+/** What the guardian should do with a position this tick. The guardian is
+ *  exit-only — it CLOSEs or STAYs, never opens/re-centers. Re-entry after an
+ *  OOR close is the LLM harness's job (via the deploy_position MCP tool). */
+export type ActionType = "CLOSE" | "STAY";
 
 /**
  * A snapshot of everything the rule engine needs about one open position.
@@ -63,7 +65,6 @@ export interface CooldownSpec {
 export type CooldownConfig = Pick<
   RuntimeConfig,
   | "lowYieldCooldownMs"
-  | "repeatOorCooldownMs"
   | "stopLossCooldownMs"
   | "takeProfitCooldownMs"
   | "defaultCloseCooldownMs"

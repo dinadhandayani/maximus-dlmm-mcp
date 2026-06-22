@@ -1,5 +1,9 @@
 # Maximus Bid-Ask Flip Lifecycle Implementation Plan
 
+> ⚠️ **ABANDONED (2026-06-22).** The flip lifecycle was removed from the codebase.
+> This plan is kept for history only. See `docs/strategy-recipes.md`
+> ("Abandoned: bid_ask_flip") and `CLAUDE.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Implement the managed bid-ask flip cycle: deploy a SOL bid-leg, and have the guardian flip it (close-without-swap + redeploy the opposite side) as price passes through the range, bounded by `maxFlips`, with STOP_LOSS still protecting.

@@ -74,7 +74,6 @@ test("guardian cycle runs on a paper position: records snapshot, fires stop-loss
     getActiveBin: async () => ({ binId: 100, price: 50 }), // -50% and in range [0,200]
     getPoolFeePerTvl24h: async () => 0,
     closePosition: async () => ({ success: true }),
-    deployPosition: async () => ({ success: true, position: "new", lowerBinId: 0, upperBinId: 0 }),
     getWalletBalances: async () => ({ wallet: "W", solBalance: 0, tokens: [] }),
   };
   const deps = makePaperDeps(real, db);

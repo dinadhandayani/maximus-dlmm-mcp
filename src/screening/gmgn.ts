@@ -1,6 +1,5 @@
 import { spawn } from "child_process";
-
-const GMGN_CLI = "/home/ubuntu/.npm-global/lib/node_modules/gmgn-cli/dist/index.js";
+import { existsSync } from "node:fs";
 
 export interface GmgnTokenData {
   mcap: number;
@@ -36,11 +35,65 @@ function num(v: unknown): number {
 }
 
 /**
- * Spawn gmgn-cli and parse JSON output. Returns null on failure.
+ * Resolve the gmgn-cli entry point. Reads GMGN_CLI_PATH from env (set by env.ts
+ * from process.env). Returns null when unset → GMGN enrichment is disabled and
+ * every pool gets EMPTY_GMGN. This replaces a hardcoded `/home/ubuntu/...`
+ * Linux path that silently spawned a non-existent file on any other host
+ * (macOS dev, different VPS), making discovery enrichment silently empty with
+ * no warning. Now: unset = off (logged once); set-but-missing = off (warned once).
  */
-async function execGmgnCli(args: string[]): Promise<unknown | null> {
+export interface GmgnEnv {
+  GMGN_CLI_PATH?: string;
+}
+
+let _resolvedPath: string | null | undefined;
+let _warnedMissing = false;
+let _warnedDisabled = false;
+
+/** Test hook: reset the memoized resolution + warning flags. */
+export function _resetGmgnResolver(): void {
+  _resolvedPath = undefined;
+  _warnedMissing = false;
+  _warnedDisabled = false;
+}
+
+/** Test hook: inject a resolved path without going through env. */
+export function _setGmgnPath(path: string | null): void {
+  _resolvedPath = path;
+}
+
+function resolveGmgnPath(env: GmgnEnv): string | null {
+  if (_resolvedPath !== undefined) return _resolvedPath;
+  const p = env.GMGN_CLI_PATH?.trim();
+  if (!p) {
+    if (!_warnedDisabled) {
+      _warnedDisabled = true;
+      console.warn("[gmgn] GMGN_CLI_PATH not set — token enrichment disabled (pools get empty GMGN data).");
+    }
+    _resolvedPath = null;
+    return null;
+  }
+  if (!existsSync(p)) {
+    if (!_warnedMissing) {
+      _warnedMissing = true;
+      console.warn(`[gmgn] GMGN_CLI_PATH="${p}" does not exist — token enrichment disabled.`);
+    }
+    _resolvedPath = null;
+    return null;
+  }
+  _resolvedPath = p;
+  return p;
+}
+
+/**
+ * Spawn gmgn-cli and parse JSON output. Returns null on failure or when GMGN is
+ * disabled (path unset/missing). `env` is injectable for tests.
+ */
+async function execGmgnCli(args: string[], env: GmgnEnv = process.env): Promise<unknown | null> {
+  const cli = resolveGmgnPath(env);
+  if (!cli) return null;
   return new Promise((resolve) => {
-    const child = spawn("node", [GMGN_CLI, ...args], {
+    const child = spawn("node", [cli, ...args], {
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -80,9 +133,10 @@ async function execGmgnCli(args: string[]): Promise<unknown | null> {
 
 /**
  * Fetch token data from GMGN CLI. Used for pool enrichment during discovery.
- * Returns null on fetch failure — caller should use safe defaults.
+ * Returns null when GMGN is disabled or the fetch fails — caller should use
+ * safe defaults.
  */
-export async function getGmgnTokenData(mint: string): Promise<GmgnTokenData | null> {
+export async function getGmgnTokenData(mint: string, env: GmgnEnv = process.env): Promise<GmgnTokenData | null> {
   const raw = (await execGmgnCli([
     "token",
     "info",
@@ -91,7 +145,7 @@ export async function getGmgnTokenData(mint: string): Promise<GmgnTokenData | nu
     "--address",
     mint,
     "--raw",
-  ])) as GmgnRawData | null;
+  ], env)) as GmgnRawData | null;
 
   if (!raw || !raw.address) return null;
   return normalizeGmgn(raw);
@@ -99,16 +153,20 @@ export async function getGmgnTokenData(mint: string): Promise<GmgnTokenData | nu
 
 /**
  * Batch fetch GMGN data for multiple mints. Returns map of mint -> GmgnTokenData.
- * Missing/failed entries are omitted from the map. Concurrent limited to avoid overload.
+ * Missing/failed entries are omitted from the map. When GMGN is disabled (path
+ * unset/missing), returns an empty map immediately without spawning. Concurrent
+ * limited to avoid overload. `env` is injectable for tests.
  */
-export async function batchGmgnTokenData(mints: string[]): Promise<Map<string, GmgnTokenData>> {
+export async function batchGmgnTokenData(mints: string[], env: GmgnEnv = process.env): Promise<Map<string, GmgnTokenData>> {
   const results = new Map<string, GmgnTokenData>();
+  // Fast path: if GMGN is disabled, skip spawning entirely.
+  if (resolveGmgnPath(env) === null) return results;
   const BATCH_SIZE = 5;
 
   for (let i = 0; i < mints.length; i += BATCH_SIZE) {
     const batch = mints.slice(i, i + BATCH_SIZE);
     const pending = batch.map(async (mint) => {
-      const data = await getGmgnTokenData(mint);
+      const data = await getGmgnTokenData(mint, env);
       if (data) results.set(mint, data);
     });
     await Promise.allSettled(pending);
@@ -145,7 +203,8 @@ interface GmgnRawData {
   };
 }
 
-function normalizeGmgn(raw: GmgnRawData): GmgnTokenData {
+/** Normalize raw gmgn-cli JSON into the GmgnTokenData shape. Exported for tests. */
+export function normalizeGmgn(raw: GmgnRawData): GmgnTokenData {
   const priceData = raw.price ?? {};
   const stat = raw.stat ?? {};
   const dev = raw.dev ?? {};
@@ -182,7 +241,7 @@ function normalizeGmgn(raw: GmgnRawData): GmgnTokenData {
 /**
  * Get GMGN data with safe fallback. Returns empty data on failure.
  */
-export async function getGmgnTokenDataSafe(mint: string): Promise<GmgnTokenData> {
-  const data = await getGmgnTokenData(mint);
+export async function getGmgnTokenDataSafe(mint: string, env: GmgnEnv = process.env): Promise<GmgnTokenData> {
+  const data = await getGmgnTokenData(mint, env);
   return data ?? { ...EMPTY_GMGN };
 }

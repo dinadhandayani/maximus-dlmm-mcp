@@ -15,8 +15,8 @@ import { claimFees } from "../chain/claim.js";
 import { swapToken } from "../chain/swap.js";
 import { screenPools } from "../screening/screen.js";
 import { buildScreeningContext } from "../screening/context.js";
-import { discoverEnrichedPools, type DiscoverFilterArgs } from "../screening/discovery.js";
 import { getTokenInfo, getTokenNarrative } from "../screening/token.js";
+import { getGmgnTokenDataSafe } from "../screening/gmgn.js";
 import { listOpenPositions, getPosition, insertPosition, closePosition as dbClosePosition, incrementClaimedFees } from "../db/repos/positions.js";
 import { recordDeploy } from "../db/repos/poolMemory.js";
 import { appendDecision, recentDecisions } from "../db/repos/decisions.js";
@@ -27,7 +27,6 @@ import { blacklistAdd, blacklistRemove, blocklistAdd, blocklistRemove } from "..
 import { watchAdd, watchRemove, listWatch, getWatch, touchWatch } from "../db/repos/watchlist.js";
 import { evalWatchTrigger } from "../strategy/watchTrigger.js";
 import { getPoolMetrics24h, getPoolVolume, poolMetricsLogFragment } from "../screening/feeMetrics.js";
-import { STRATEGIES } from "../strategy/catalog.js";
 import { suggestSizing, sizingGuard } from "../strategy/sizing.js";
 import { entryGate } from "../strategy/entry.js";
 import { upsertJournal, recentJournals } from "../db/repos/journals.js";
@@ -63,38 +62,29 @@ export function buildTools(): Record<string, ToolDef> {
   return {
     // ── Read / research ──
     screen_pools: {
-      description: "Discover and rank candidate DLMM pools (excludes held/cooldown/blacklisted).",
+      description:
+        "Ranked discovery for immediate deploy decisions: discover Meteora pools, exclude held/cooldown/blacklisted, apply the operator's DB-stored hard filters, score survivors, return the top-N by score. Use when you want a shortlist of the best deploy candidates right now, governed by the operator's configured thresholds (see get_screening_config). Does NOT enrich with GMGN/narrative — call enrich_token on a finalist once you've picked one.",
       inputSchema: { limit: z.number().int().positive().max(50).optional() },
       handler: (t, a) => screenPools(t.ctx, t.db, { limit: a.limit as number | undefined, config: getScreeningConfig(t.db) }),
     },
     screening_context: {
       description:
-        "One-shot screening prefetch bundle for the cron runner: wallet free SOL, sizing + caps, the active entry/guardian gate thresholds, and a compact ranked pool shortlist (verbose priceTrend/score dropped). Replaces the get_wallet_balance + get_sizing + get_config + screen_pools round-trip.",
+        "Cron prefetch bundle: wallet free SOL, sizing + caps, active entry/guardian gate thresholds, and a compact ranked pool shortlist (the same screen_pools result, verbose priceTrend/score dropped) with a per-pool volatility-scaled bin suggestion. One call replaces the get_wallet_balance + get_sizing + get_config + screen_pools round-trip. Intended for the screening cron lane; for ad-hoc pool-only discovery without the wallet/sizing payload, use screen_pools instead.",
       inputSchema: { limit: z.number().int().positive().max(50).optional() },
       handler: (t, a) => buildScreeningContext(t.ctx, t.db, { limit: a.limit as number | undefined }),
     },
-    discover_meteora_pools: {
+    enrich_token: {
       description:
-        "Agent autonomous discovery: fetch Meteora pools + GMGN enrichment + ChainInsight narrative. Agent-specified filters (NO config from DB). Auto-excludes DB state: positions, cooldowns, blacklist, blocklist, watchlist.",
-      inputSchema: {
-        timeframe: z.string().optional().describe("5m, 1h, 24h, 7d"),
-        category: z.string().optional().describe("trending, top, all"),
-        limit: z.number().int().positive().max(100).optional(),
-        minTvl: z.number().optional(),
-        maxTvl: z.number().optional(),
-        minVolume: z.number().optional(),
-        minMcap: z.number().optional(),
-        maxMcap: z.number().optional(),
-        minHolders: z.number().optional(),
-        minBinStep: z.number().optional(),
-        maxBinStep: z.number().optional(),
-        maxVolatility: z.number().optional(),
-        minFeeActiveTvlRatio: z.number().optional(),
-        solQuoteOnly: z.boolean().optional(),
-        excludeCriticalWarnings: z.boolean().optional(),
-        excludeSupplyConcentration: z.boolean().optional(),
+        "Safety/narrative enrichment for a token you've selected from a shortlist: GMGN (smart-money count, KOL count, rug-risk score, dev/top-holder %, renounced) + ChainInsight narrative. Lookup by mint — no discovery re-run. Call after screening_context/screen_pools once you've picked a finalist to validate before deploy. Returns safe defaults (rugRisk=1, no narrative) when GMGN is disabled (GMGN_CLI_PATH unset) or the fetch fails.",
+      inputSchema: { mint: z.string() },
+      handler: async (t, a) => {
+        const mint = a.mint as string;
+        const [gmgn, narrative] = await Promise.all([
+          getGmgnTokenDataSafe(mint),
+          getTokenNarrative(t.ctx, mint),
+        ]);
+        return { mint, gmgn, narrative: narrative.narrative, status: narrative.status };
       },
-      handler: (t, a) => discoverEnrichedPools(t.ctx, t.db, a as DiscoverFilterArgs),
     },
     list_positions: {
       description: "List open positions with current on-chain value and PnL%.",
@@ -151,14 +141,9 @@ export function buildTools(): Record<string, ToolDef> {
     },
     get_config: {
       description:
-        "Current runtime config (guardian thresholds, etc.). Exit knobs: slPct (stop-loss, negative), takeProfitPct (hard TP, 0=off), trailingDropPct (trailing drop from peak), trailingActivationPct (peak floor before trailing arms, 0=any positive peak), oorWaitMinutes (rebalance), oorAllQuoteWaitMinutes (all-SOL close), oorAllBaseWaitMinutes (all-token close), lowYieldThreshold.",
+        "Current runtime config (guardian thresholds, etc.). Exit knobs: slPct (stop-loss, negative), takeProfitPct (hard TP, 0=off), trailingDropPct (trailing drop from peak), trailingActivationPct (peak floor before trailing arms, 0=any positive peak), oorWaitMinutes (OOR close after this many minutes out of range), oorAllQuoteWaitMinutes (all-SOL close), oorAllBaseWaitMinutes (all-token close), lowYieldThreshold.",
       inputSchema: {},
       handler: async (t) => getConfig(t.db),
-    },
-    get_strategies: {
-      description: "The strategy catalog: named LP strategies with stage, entry signals, and deploy recipe.",
-      inputSchema: { executableOnly: z.boolean().optional() },
-      handler: async (_t, a) => (a.executableOnly ? STRATEGIES.filter((s) => s.executableNow) : STRATEGIES),
     },
     get_sizing: {
       description: "Suggested capital stage + per-position SOL size for the wallet and configured sizing mode.",
@@ -474,77 +459,6 @@ export function buildTools(): Record<string, ToolDef> {
             ts: now, actor: "harness", action: "deploy_position", pool: a.poolAddress as string,
             position_id: posId ?? null, summary: res.success ? "deployed" : "deploy failed",
             reason: (a.reason as string) ?? "", metrics: { amountSol: a.amountSol as number, dryRun: t.ctx.dryRun, paper: t.ctx.paper, success: res.success, ...poolMx },
-          });
-          return res;
-        }),
-    },
-    deploy_position_primitive: {
-      description:
-        "Primitive DLMM position deploy. NO sizingGuard, NO config validation — agent pre-validates all requirements. Pure: validate form → compute bins → sign tx → persist. Actor logged as 'agent'.",
-      inputSchema: {
-        poolAddress: z.string(),
-        baseMint: z.string(),
-        strategy: STRATEGY.default("spot"),
-        amountSol: z.number().positive(),
-        binsBelow: z.number().int().nonnegative().default(10),
-        binsAbove: z.number().int().nonnegative().default(10),
-        rangePctLower: z.number().optional(),
-        rangePctUpper: z.number().optional(),
-        reason: z.string().optional(),
-      },
-      handler: (t, a) =>
-        t.mutex.runExclusive(async () => {
-          const now = Date.now();
-          let binsBelow = a.binsBelow as number;
-          let binsAbove = a.binsAbove as number;
-          if (a.rangePctLower !== undefined && a.rangePctUpper !== undefined) {
-            const lo = a.rangePctLower as number;
-            const hi = a.rangePctUpper as number;
-            if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi) {
-              return { success: false, error: "invalid rangePct (need finite lowerPct < upperPct)" };
-            }
-            try {
-              const r = await computeBinRange(t.ctx, a.poolAddress as string, lo, hi);
-              binsBelow = r.binsBelow;
-              binsAbove = r.binsAbove;
-            } catch (e) {
-              return { success: false, error: e instanceof Error ? e.message : String(e) };
-            }
-          }
-          const res = await deployPosition(t.ctx, {
-            poolAddress: a.poolAddress as string,
-            strategy: a.strategy as "spot" | "curve" | "bid_ask",
-            amountSol: a.amountSol as number,
-            binsBelow,
-            binsAbove,
-          });
-          const posId = res.position ?? (t.ctx.paper ? paperId(a.poolAddress as string, now) : undefined);
-          if (res.success && posId && persistsState(t.ctx)) {
-            const deployPriceSol = t.ctx.paper ? await paperDeployPrice(t.ctx, a.poolAddress as string) : undefined;
-            insertPosition(t.db, {
-              id: posId,
-              pool: a.poolAddress as string,
-              base_mint: a.baseMint as string,
-              quote_mint: SOL_MINT,
-              strategy: a.strategy as string,
-              bin_lower: res.lowerBinId ?? 0,
-              bin_upper: res.upperBinId ?? 0,
-              deploy_amount_sol: a.amountSol as number,
-              deploy_params: { strategy: a.strategy, binsBelow, binsAbove, amountSol: a.amountSol, deployPriceSol },
-              deployed_at: now,
-            });
-            recordDeploy(t.db, a.poolAddress as string, now);
-          }
-          const poolMx = await poolMetricsLogFragment(t.ctx, a.poolAddress as string);
-          appendDecision(t.db, {
-            ts: now,
-            actor: "agent",
-            action: "deploy_position_primitive",
-            pool: a.poolAddress as string,
-            position_id: posId ?? null,
-            summary: res.success ? "deployed (primitive)" : "deploy failed (primitive)",
-            reason: (a.reason as string) ?? "",
-            metrics: { amountSol: a.amountSol as number, dryRun: t.ctx.dryRun, paper: t.ctx.paper, success: res.success, ...poolMx },
           });
           return res;
         }),

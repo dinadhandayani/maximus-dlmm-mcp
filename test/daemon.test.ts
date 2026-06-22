@@ -18,7 +18,6 @@ function guardianDeps(over: Partial<GuardianDeps> = {}): GuardianDeps {
     getActiveBin: vi.fn(async () => ({ binId: 100, price: 1 })),
     getPoolFeePerTvl24h: vi.fn(async () => 0.1),
     closePosition: vi.fn(async () => ({ success: true, txs: ["SIG"] })),
-    deployPosition: vi.fn(async () => ({ success: true, position: "pos2" })),
     ...over,
   } as GuardianDeps;
 }

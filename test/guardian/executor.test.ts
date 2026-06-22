@@ -5,7 +5,7 @@ import { insertPosition, getPosition } from "../../src/db/repos/positions.js";
 import { getPoolMemory } from "../../src/db/repos/poolMemory.js";
 import { isOnCooldown } from "../../src/db/repos/cooldowns.js";
 import { recentDecisions } from "../../src/db/repos/decisions.js";
-import { executeDecision, countPriorOorEvents } from "../../src/guardian/executor.js";
+import { executeDecision } from "../../src/guardian/executor.js";
 import { createMutex } from "../../src/guardian/mutex.js";
 import { makeTestContext } from "../helpers/chain.js";
 import type { GuardianDeps } from "../../src/guardian/deps.js";
@@ -23,7 +23,6 @@ function deps(over: Partial<GuardianDeps> = {}): GuardianDeps {
     getActiveBin: vi.fn(async () => ({ binId: 100, price: 1 })),
     getPoolFeePerTvl24h: vi.fn(async () => 0.1),
     closePosition: vi.fn(async () => ({ success: true, txs: ["SIG"] })),
-    deployPosition: vi.fn(async () => ({ success: true, position: "pos2", lowerBinId: 95, upperBinId: 115 })),
     ...over,
   } as GuardianDeps;
 }
@@ -63,14 +62,18 @@ test("dry run: chain op runs (simulated) but DB position NOT marked closed", asy
   expect(recentDecisions(db, 10)[0].action).toBe("STOP_LOSS");
 });
 
-test("REBALANCE: closes old, deploys new, inserts new open position", async () => {
+test("OUT_OF_RANGE CLOSE: closes position, records pool_memory, logs decision", async () => {
+  // The guardian is exit-only now: OUT_OF_RANGE produces a CLOSE (not a rebalance),
+  // and the executor never deploys. Verify the close path + that no deploy happens.
   const ctx = makeTestContext({ dryRun: false });
   const d = deps();
-  const rb: RuleDecision = { action: "REBALANCE", rule: "OUT_OF_RANGE", reason: "oor 40m", metrics: {} };
-  await executeDecision(ctx, db, createMutex(), d, getPosition(db, "pos1")!, rb, 2, 1000);
+  const oor: RuleDecision = { action: "CLOSE", rule: "OUT_OF_RANGE", reason: "oor 40m", metrics: {} };
+  await executeDecision(ctx, db, createMutex(), d, getPosition(db, "pos1")!, oor, 2, 1000);
   expect(getPosition(db, "pos1")?.status).toBe("closed");
-  expect(getPosition(db, "pos2")?.status).toBe("open");
-  expect(d.deployPosition).toHaveBeenCalledTimes(1);
+  // pnl +2 → recorded as a win, not a loss.
+  expect(getPoolMemory(db, "PoolA")?.wins).toBe(1);
+  expect(getPoolMemory(db, "PoolA")?.losses).toBe(0);
+  expect(d.closePosition).toHaveBeenCalledTimes(1);
 });
 
 test("STAY: no chain call, no state change", async () => {
@@ -96,8 +99,4 @@ test("LOW_YIELD close sets a cooldown", async () => {
   const ly: RuleDecision = { action: "CLOSE", rule: "LOW_YIELD", reason: "low", metrics: {} };
   await executeDecision(ctx, db, createMutex(), d, getPosition(db, "pos1")!, ly, 1, 1000);
   expect(isOnCooldown(db, "MintX", 1000)).toBe(true);
-});
-
-test("countPriorOorEvents counts prior REBALANCE decisions for the pool", () => {
-  expect(countPriorOorEvents(db, "PoolA")).toBe(0);
 });

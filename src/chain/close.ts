@@ -85,6 +85,12 @@ export async function closePosition(ctx: ChainContext, args: CloseArgs): Promise
       try {
         const freed = await settleFreedBase(ctx, args.baseMint, baseBefore, args.settle);
         if (freed > 0) {
+          // IMPORTANT: call the chain-level swapToken directly, NOT the swap_token
+          // MCP tool. closePosition runs inside the deploy/close handler's mutex
+          // (t.mutex.runExclusive), and the mutex is non-reentrant — routing the
+          // auto-swap through the mutex-guarded tool would deadlock silently. The
+          // mutex now throws on reentrancy (defense-in-depth), but keep this call
+          // chain-level so the swap can run under the close's existing hold.
           const swap = await swapToken(ctx, {
             inputMint: args.baseMint,
             outputMint: SOL_MINT,

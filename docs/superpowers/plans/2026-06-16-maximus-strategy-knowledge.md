@@ -1,5 +1,10 @@
 # Maximus Strategy Knowledge + Sizing Implementation Plan
 
+> ⚠️ **PARTIALLY SUPERSEDED (2026-06-22).** The strategy *catalog* tasks in this
+> plan are obsolete — `catalog.ts` and `get_strategies` were removed. The sizing
+> (`sizingGuard`), entry (`entryGate`), and watchTrigger tasks remain relevant.
+> See `docs/strategy-recipes.md` and `CLAUDE.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Give the harness the strategy knowledge to choose (a catalog + sizing framework + live signals) and give maximus the one deterministic guardrail — a hard size cap enforced in `deploy_position`.

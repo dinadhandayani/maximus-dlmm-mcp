@@ -4,12 +4,15 @@ import { getConfig } from "../db/repos/config.js";
 import { getScreeningConfig } from "../db/repos/screeningConfig.js";
 import { getWalletBalances } from "../chain/balances.js";
 import { suggestSizing } from "../strategy/sizing.js";
+import { suggestBins, type BinSuggestionConfig, type BinSuggestion } from "../strategy/bins.js";
 import { screenPools } from "./screen.js";
 import type { Candidate } from "./types.js";
 
 /** One compact pool row for the screening prefetch bundle — the verbose
  *  `priceTrend` array and `score` are dropped; only the fields the cron runner
- *  (top-5-by-feeTvl selection) and the LLM judge actually use are kept. */
+ *  (top-5-by-feeTvl selection) and the LLM judge actually use are kept.
+ *  `suggestedBins` is the advisory volatility-scaled range (sol-side by default);
+ *  the harness is free to override it when calling deploy_position. */
 export interface ScreeningContextPool {
   pool: string;
   baseMint: string;
@@ -24,6 +27,7 @@ export interface ScreeningContextPool {
   priceChangePct: number;
   ageH: number | null;
   warnings: boolean;
+  suggestedBins: BinSuggestion;
 }
 
 export interface ScreeningContext {
@@ -48,7 +52,7 @@ export interface ScreeningContext {
   shortlist: ScreeningContextPool[];
 }
 
-function compact(p: Candidate, now: number): ScreeningContextPool {
+function compact(p: Candidate, now: number, binCfg: BinSuggestionConfig): ScreeningContextPool {
   return {
     pool: p.poolAddress,
     baseMint: p.baseMint,
@@ -67,6 +71,12 @@ function compact(p: Candidate, now: number): ScreeningContextPool {
       p.hasHighSupplyConcentration ||
       p.hasHighSingleOwnership ||
       p.quoteHasCriticalWarnings,
+    // Advisory sol-side range scaled by the pool's volatility. The harness may
+    // override freely; this is a starting point, not a constraint.
+    suggestedBins: suggestBins(
+      { volatility: p.volatility, binStep: p.binStep, side: "sol" },
+      binCfg,
+    ),
   };
 }
 
@@ -121,6 +131,6 @@ export async function buildScreeningContext(
       slPct: cfg.slPct,
       oorWaitMin: cfg.oorWaitMinutes,
     },
-    shortlist: screened.candidates.map((c) => compact(c, now)),
+    shortlist: screened.candidates.map((c) => compact(c, now, cfg)),
   };
 }

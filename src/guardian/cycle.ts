@@ -141,18 +141,23 @@ export async function runGuardianCycle(
       continue;
     }
 
-    // DIAGNOSTIC: log OOR direction for debugging
-    if (!state.inRange && decision.action === "STAY") {
-      appendDecision(db, {
-        ts: now,
-        actor: "guardian",
-        action: "DIAGNOSTIC",
-        pool: position.pool,
-        position_id: position.id,
-        summary: "OOR but STAY",
-        reason: `oorDirection=${state.oorDirection}, minutesOutOfRange=${state.minutesOutOfRange}m, waiting for ${state.oorDirection === "above" ? cfg.oorAllQuoteWaitMinutes : state.oorDirection === "below" ? cfg.oorAllBaseWaitMinutes : cfg.oorWaitMinutes}min threshold`,
-        metrics: { minutesOutOfRange: state.minutesOutOfRange, oorDirection: state.oorDirection },
-      });
+    // OOR-while-STAY diagnostic: log ONLY on the in-range → out-of-range
+    // transition (detected via the prior snapshot), never per tick. Previously
+    // this wrote a `DIAGNOSTIC` row every guardian tick (~90s), spamming the
+    // audit/decision log — one OOR-below position waiting oorAllBaseWaitMinutes
+    // (180min) produced ~120 rows of identical "OOR but STAY" noise that buried
+    // real decisions in get_recent_decisions. The OOR streak itself is already
+    // captured in the snapshots table (in_range per tick), so the decision table
+    // gains nothing from repeating it. `console.debug` surfaces it only when
+    // LOG_LEVEL=debug, and only once per transition.
+    if (!state.inRange && decision.action === "STAY" && snaps.length > 0 && snaps[0].in_range === 1) {
+      const wait =
+        state.oorDirection === "above" ? cfg.oorAllQuoteWaitMinutes
+        : state.oorDirection === "below" ? cfg.oorAllBaseWaitMinutes
+        : cfg.oorWaitMinutes;
+      console.debug(
+        `[guardian] ${position.id} went OOR (${state.oorDirection}) — STAY, waiting ${wait}min threshold (${state.minutesOutOfRange.toFixed(0)}m so far)`,
+      );
     }
 
     // CRITICAL: wrap executeDecision in try-catch so one failing position doesn't

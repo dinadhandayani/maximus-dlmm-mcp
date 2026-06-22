@@ -2,6 +2,71 @@ import type { ChainContext } from "../chain/context.js";
 import { POOL_DISCOVERY_BASE } from "./discovery.js";
 
 /**
+ * Raw pool row from the Meteora pool-discovery `/pools` endpoint. Fields are
+ * optional because the API may omit any of them; each consumer validates.
+ */
+interface RawPoolRow {
+  tvl?: number;
+  active_tvl?: number;
+  volume?: number;
+  fee_active_tvl_ratio?: number;
+  fee?: number;
+  volatility?: number;
+}
+
+/**
+ * In-process TTL cache for the pool-discovery `/pools` fetch, keyed by
+ * `pool|timeframe`. The guardian cycle calls fee/TVL/volume reads for every
+ * open position, and the deploy/close executors fetch the same row again for
+ * decision-log enrichment — without this cache, a single close did TWO
+ * identical HTTP round-trips (one for the rule's fee/TVL, one for the log
+ * fragment). 24h metrics are rolling averages that move slowly relative to the
+ * ~90s guardian interval, so a short TTL collapses redundant calls within a
+ * cycle without measurably staleness on exit decisions. Tests inject ttlMs=0
+ * to force a fresh fetch.
+ */
+const rowCache = new Map<string, { row: RawPoolRow | null; expiresAt: number }>();
+
+/** Default cache TTL (ms). Override via ttlMs on the call site. */
+const DEFAULT_TTL_MS = 60_000;
+
+/** Test hook: clear the cache between tests. */
+export function _clearPoolRowCache(): void {
+  rowCache.clear();
+}
+
+async function fetchPoolRow(
+  ctx: ChainContext,
+  poolAddress: string,
+  timeframe: string,
+  ttlMs = DEFAULT_TTL_MS,
+): Promise<RawPoolRow | null> {
+  const key = `${poolAddress}|${timeframe}`;
+  const now = Date.now();
+  const cached = rowCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.row;
+
+  const params = new URLSearchParams({
+    page_size: "1",
+    timeframe,
+    filter_by: `pool_address=${poolAddress}`,
+  });
+  let row: RawPoolRow | null = null;
+  try {
+    const res = await ctx.fetchImpl(`${POOL_DISCOVERY_BASE}/pools?${params.toString()}`);
+    if (res.ok) {
+      const body = (await res.json()) as { data?: RawPoolRow[] };
+      row = body.data?.[0] ?? null;
+    }
+  } catch {
+    row = null;
+  }
+  // Cache both hits and misses so a flaky endpoint doesn't get hammered.
+  rowCache.set(key, { row, expiresAt: now + ttlMs });
+  return row;
+}
+
+/**
  * The pool's fee/active-TVL ratio over the trailing 24h as a FRACTION
  * (0.05 = 5%/day). Meteora's `fee_active_tvl_ratio` is a PERCENT (3.02 = 3.02%),
  * so it is divided by 100 here — the guardian's LOW_YIELD rule compares this
@@ -9,21 +74,9 @@ import { POOL_DISCOVERY_BASE } from "./discovery.js";
  * not found or the API errors.
  */
 export async function getPoolFeePerTvl24h(ctx: ChainContext, poolAddress: string): Promise<number | null> {
-  const params = new URLSearchParams({
-    page_size: "1",
-    timeframe: "24h",
-    filter_by: `pool_address=${poolAddress}`,
-  });
-  try {
-    const res = await ctx.fetchImpl(`${POOL_DISCOVERY_BASE}/pools?${params.toString()}`);
-    if (!res.ok) return null;
-    const body = (await res.json()) as { data?: Array<{ fee_active_tvl_ratio?: number }> };
-    const row = body.data?.[0];
-    if (!row || typeof row.fee_active_tvl_ratio !== "number") return null;
-    return row.fee_active_tvl_ratio / 100; // percent → fraction
-  } catch {
-    return null;
-  }
+  const row = await fetchPoolRow(ctx, poolAddress, "24h");
+  if (!row || typeof row.fee_active_tvl_ratio !== "number") return null;
+  return row.fee_active_tvl_ratio / 100; // percent → fraction
 }
 
 export interface PoolMetrics24h {
@@ -42,58 +95,35 @@ export interface PoolMetrics24h {
  * missing or the API errors (caller treats null as fail-safe: not deploy-ready).
  */
 export async function getPoolMetrics24h(ctx: ChainContext, poolAddress: string): Promise<PoolMetrics24h | null> {
-  const params = new URLSearchParams({
-    page_size: "1",
-    timeframe: "24h",
-    filter_by: `pool_address=${poolAddress}`,
-  });
-  try {
-    const res = await ctx.fetchImpl(`${POOL_DISCOVERY_BASE}/pools?${params.toString()}`);
-    if (!res.ok) return null;
-    const body = (await res.json()) as {
-      data?: Array<{ tvl?: number; active_tvl?: number; volume?: number; fee_active_tvl_ratio?: number; fee?: number }>;
-    };
-    const row = body.data?.[0];
-    if (!row) return null;
-    const tvlUsd =
-      typeof row.tvl === "number" ? row.tvl : typeof row.active_tvl === "number" ? row.active_tvl : NaN;
-    const vol24hUsd = typeof row.volume === "number" ? row.volume : NaN;
-    // fee_active_tvl_ratio is a PERCENT (3.02 = 3.02%/day) → daily fee = ratio/100 × TVL.
-    // Prefer the API's direct `fee` (USD/day) when present — no unit conversion.
-    const ratio = typeof row.fee_active_tvl_ratio === "number" ? row.fee_active_tvl_ratio : NaN;
-    const feePerDayUsd = typeof row.fee === "number" ? row.fee : (ratio / 100) * tvlUsd;
-    if (!Number.isFinite(tvlUsd) || !Number.isFinite(vol24hUsd) || !Number.isFinite(feePerDayUsd)) return null;
-    return { vol24hUsd, tvlUsd, feePerDayUsd };
-  } catch {
-    return null;
-  }
+  const row = await fetchPoolRow(ctx, poolAddress, "24h");
+  if (!row) return null;
+  const tvlUsd =
+    typeof row.tvl === "number" ? row.tvl : typeof row.active_tvl === "number" ? row.active_tvl : NaN;
+  const vol24hUsd = typeof row.volume === "number" ? row.volume : NaN;
+  // fee_active_tvl_ratio is a PERCENT (3.02 = 3.02%/day) → daily fee = ratio/100 × TVL.
+  // Prefer the API's direct `fee` (USD/day) when present — no unit conversion.
+  const ratio = typeof row.fee_active_tvl_ratio === "number" ? row.fee_active_tvl_ratio : NaN;
+  const feePerDayUsd = typeof row.fee === "number" ? row.fee : (ratio / 100) * tvlUsd;
+  if (!Number.isFinite(tvlUsd) || !Number.isFinite(vol24hUsd) || !Number.isFinite(feePerDayUsd)) return null;
+  return { vol24hUsd, tvlUsd, feePerDayUsd };
 }
 
 /**
  * The pool's traded volume (USD) over a single Meteora timeframe window (e.g.
  * "1h", "30m", "24h). Used by the watchlist re-entry trigger to detect a wake-up
  * faster than the 24h number can. Returns null on any error / missing / non-finite
- * volume (caller treats null as not-triggered — fail-safe).
+ * volume (caller treats null as not-triggered — fail-safe). NOT cached at 24h:
+ * the timeframe varies per call (watchlist trigger uses 1h), so it has its own
+ * cache key.
  */
 export async function getPoolVolume(
   ctx: ChainContext,
   poolAddress: string,
   timeframe: string,
 ): Promise<number | null> {
-  const params = new URLSearchParams({
-    page_size: "1",
-    timeframe,
-    filter_by: `pool_address=${poolAddress}`,
-  });
-  try {
-    const res = await ctx.fetchImpl(`${POOL_DISCOVERY_BASE}/pools?${params.toString()}`);
-    if (!res.ok) return null;
-    const body = (await res.json()) as { data?: Array<{ volume?: number }> };
-    const vol = body.data?.[0]?.volume;
-    return typeof vol === "number" && Number.isFinite(vol) ? vol : null;
-  } catch {
-    return null;
-  }
+  const row = await fetchPoolRow(ctx, poolAddress, timeframe);
+  const vol = row?.volume;
+  return typeof vol === "number" && Number.isFinite(vol) ? vol : null;
 }
 
 export interface PoolSnapshotMetrics {
@@ -114,30 +144,16 @@ export async function getPoolSnapshotMetrics(
   ctx: ChainContext,
   poolAddress: string,
 ): Promise<PoolSnapshotMetrics | null> {
-  const params = new URLSearchParams({
-    page_size: "1",
-    timeframe: "24h",
-    filter_by: `pool_address=${poolAddress}`,
-  });
-  try {
-    const res = await ctx.fetchImpl(`${POOL_DISCOVERY_BASE}/pools?${params.toString()}`);
-    if (!res.ok) return null;
-    const body = (await res.json()) as {
-      data?: Array<{ tvl?: number; active_tvl?: number; volume?: number; fee_active_tvl_ratio?: number; volatility?: number }>;
-    };
-    const row = body.data?.[0];
-    if (!row) return null;
-    const tvlUsd =
-      typeof row.tvl === "number" ? row.tvl : typeof row.active_tvl === "number" ? row.active_tvl : NaN;
-    return {
-      tvlUsd,
-      vol24hUsd: typeof row.volume === "number" ? row.volume : NaN,
-      feePerTvl: typeof row.fee_active_tvl_ratio === "number" ? row.fee_active_tvl_ratio : NaN,
-      volatility: typeof row.volatility === "number" ? row.volatility : NaN,
-    };
-  } catch {
-    return null;
-  }
+  const row = await fetchPoolRow(ctx, poolAddress, "24h");
+  if (!row) return null;
+  const tvlUsd =
+    typeof row.tvl === "number" ? row.tvl : typeof row.active_tvl === "number" ? row.active_tvl : NaN;
+  return {
+    tvlUsd,
+    vol24hUsd: typeof row.volume === "number" ? row.volume : NaN,
+    feePerTvl: typeof row.fee_active_tvl_ratio === "number" ? row.fee_active_tvl_ratio : NaN,
+    volatility: typeof row.volatility === "number" ? row.volatility : NaN,
+  };
 }
 
 /**

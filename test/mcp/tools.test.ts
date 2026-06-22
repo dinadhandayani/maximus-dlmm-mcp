@@ -11,6 +11,7 @@ import { makeTestContext } from "../helpers/chain.js";
 import type { ChainContext } from "../../src/chain/context.js";
 import { SOL_MINT } from "../../src/chain/context.js";
 import * as claimMod from "../../src/chain/claim.js";
+import { _setGmgnPath, _resetGmgnResolver } from "../../src/screening/gmgn.js";
 
 let db: Database;
 let tools: ReturnType<typeof buildTools>;
@@ -27,9 +28,34 @@ function tc(ctx: ChainContext) {
 
 test("registry exposes the expected tool names", () => {
   const names = Object.keys(tools);
-  for (const n of ["screen_pools", "list_positions", "get_wallet_balance", "get_active_bin", "get_token_info", "get_token_narrative", "get_recent_decisions", "get_config", "update_config", "get_screening_config", "update_screening_config", "deploy_position", "close_position", "claim_fees", "swap_token", "blacklist_add", "blacklist_remove", "blocklist_add", "blocklist_remove"]) {
+  for (const n of ["screen_pools", "screening_context", "list_positions", "get_wallet_balance", "get_active_bin", "get_token_info", "get_token_narrative", "enrich_token", "get_recent_decisions", "get_config", "update_config", "get_screening_config", "update_screening_config", "deploy_position", "deploy_token_side", "close_position", "claim_fees", "swap_token", "blacklist_add", "blacklist_remove", "blocklist_add", "blocklist_remove", "watch_add", "watch_remove", "list_watch", "check_watch", "write_journal", "get_journals"]) {
     expect(names).toContain(n);
   }
+  // discover_meteora_pools was removed (enrichment split into enrich_token lookup).
+  expect(names).not.toContain("discover_meteora_pools");
+});
+
+test("enrich_token returns GMGN (safe defaults when disabled) + narrative lookup", async () => {
+  // GMGN disabled (GMGN_CLI_PATH unset) → getGmgnTokenDataSafe returns EMPTY_GMGN
+  // (rugRisk=1). Narrative fetched live via ChainInsight.
+  _setGmgnPath(null);
+  const fetchImpl = vi.fn(async (url: unknown) => {
+    const s = String(url);
+    if (s.includes("/chaininsight/narrative/")) {
+      return { ok: true, status: 200, json: async () => ({ narrative: "real viral event", status: "ok" }) } as unknown as Response;
+    }
+    return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
+  }) as unknown as typeof fetch;
+  const ctx = makeTestContext({ fetchImpl });
+  const out = await tools.enrich_token.handler(tc(ctx), { mint: "MintX" }) as {
+    mint: string; gmgn: { rugRisk: number; smartMoney: number }; narrative: string | null; status: string | null;
+  };
+  expect(out.mint).toBe("MintX");
+  expect(out.gmgn.rugRisk).toBe(1); // EMPTY_GMGN fail-safe
+  expect(out.gmgn.smartMoney).toBe(0);
+  expect(out.narrative).toBe("real viral event");
+  expect(out.status).toBe("ok");
+  _resetGmgnResolver();
 });
 
 test("watch_add then check_watch: volume-only pre-filter, then folded entry gate", async () => {
@@ -208,14 +234,6 @@ test("close_position infers pool/baseMint from the DB row", async () => {
   const res = (await tools.close_position.handler(tc(ctx), { positionAddress: "pos1" })) as { success: boolean; dryRun?: boolean };
   expect(res.success).toBe(true);
   expect(recentDecisions(db, 5)[0].action).toBe("close_position");
-});
-
-test("get_strategies returns the catalog and filters executableOnly", async () => {
-  const ctx = makeTestContext();
-  const all = (await tools.get_strategies.handler(tc(ctx), {})) as { id: string }[];
-  expect(all.length).toBe(5);
-  const exec = (await tools.get_strategies.handler(tc(ctx), { executableOnly: true })) as { id: string }[];
-  expect(exec.map((s) => s.id).sort()).toEqual(["retrace_bid_ask", "spot_on_dump", "spot_wide", "tight_range_spot", "token_side"]);
 });
 
 test("update_config accepts the string sizingMode", async () => {

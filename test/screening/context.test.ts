@@ -46,6 +46,11 @@ test("bundles wallet + sizing + gates + compact shortlist (no priceTrend/score)"
   // distilled: verbose fields stripped
   expect(p).not.toHaveProperty("priceTrend");
   expect(p).not.toHaveProperty("score");
+  // advisory bin suggestion is folded in (sol-side default), scaled by the pool's volatility
+  expect(p.suggestedBins).toBeDefined();
+  expect(p.suggestedBins.binsAbove).toBe(0); // sol-side
+  expect(p.suggestedBins.binsBelow).toBeGreaterThanOrEqual(35);
+  expect(p.suggestedBins.basis).toMatch(/vol=/i);
 });
 
 test("wallet read failure is fail-safe → freeSol 0, shortlist still built", async () => {

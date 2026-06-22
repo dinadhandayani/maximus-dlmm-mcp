@@ -70,9 +70,8 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
   }
 
   // 4. OOR_ALL_QUOTE — out of range past the UPPER bin (price pumped through top).
-  // Mathematically must be all-SOL; take it and leave. Do NOT rebalance back into
-  // a just-pumped token at higher price. Re-entry is harness's job.
-  // Beats the OUT_OF_RANGE rebalance below; same skip/wait gating.
+  // Mathematically must be all-SOL; take it and leave. Re-entry is the harness's job.
+  // Beats OUT_OF_RANGE below; same skip/wait gating.
   if (!s.skipOor && s.oorDirection === "above" && s.minutesOutOfRange >= c.oorAllQuoteWaitMinutes) {
     return {
       action: "CLOSE",
@@ -83,25 +82,27 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
   }
 
   // 4b. OOR_ALL_BASE — out of range past the LOWER bin (price dumped through bottom).
-  // Mathematically must be all-token; take what's left and leave. Do NOT rebalance
-  // down into the just-dumped token (chasing the dump). STOP_LOSS guards loss before
-  // this; re-entry is harness's job. Mirror of OOR_ALL_QUOTE, beats OUT_OF_RANGE.
+  // Mathematically must be all-token; take what's left and leave. STOP_LOSS guards
+  // loss before this; re-entry is the harness's job. Mirror of OOR_ALL_QUOTE.
   if (!s.skipOor && s.oorDirection === "below" && s.minutesOutOfRange >= c.oorAllBaseWaitMinutes) {
     return {
       action: "CLOSE",
       rule: "OOR_ALL_BASE",
-      reason: `dumped past lower bin ${s.minutesOutOfRange}min ago (>= ${c.oorAllBaseWaitMinutes}min) — taking SOL, not chasing the dump`,
+      reason: `dumped past lower bin ${s.minutesOutOfRange}min ago (>= ${c.oorAllBaseWaitMinutes}min) — taking SOL`,
       metrics: { minutesOutOfRange: s.minutesOutOfRange, oorAllBaseWaitMinutes: c.oorAllBaseWaitMinutes },
     };
   }
 
-  // 5. OUT_OF_RANGE — re-center once it has stayed out long enough.
-  // Skip for token-side single-side positions that are out of range by design.
+  // 5. OUT_OF_RANGE — a position OOR for long enough but not yet all-quote/all-base
+  // (the window between "price crossed a bin edge" and "fully one-sided"). It earns
+  // no fees while idle; close it and let the harness re-enter if it wants to. The
+  // guardian is exit-only — it never re-centers. Skip for token-side single-side
+  // positions that are out of range by design.
   if (!s.skipOor && !s.inRange && s.minutesOutOfRange >= c.oorWaitMinutes) {
     return {
-      action: "REBALANCE",
+      action: "CLOSE",
       rule: "OUT_OF_RANGE",
-      reason: `out of range ${s.minutesOutOfRange}min (>= ${c.oorWaitMinutes}min)`,
+      reason: `out of range ${s.minutesOutOfRange}min (>= ${c.oorWaitMinutes}min) — closing, re-entry is the harness's job`,
       metrics: { minutesOutOfRange: s.minutesOutOfRange, oorWaitMinutes: c.oorWaitMinutes },
     };
   }
@@ -123,34 +124,24 @@ export function evaluateRules(s: PositionState, c: RuleConfig): RuleDecision {
 
 /**
  * Derive the cooldown to apply to a token after the guardian executes `rule`.
- * `priorOorEvents` is how many OUT_OF_RANGE events the pool has already had
- * (this evaluation makes it priorOorEvents + 1). Returns null for no cooldown.
+ * Returns null for no cooldown. Cooldown is per-token (base_mint), not per-pool.
  *
- * Cooldown is per-token (base_mint), not per-pool.
+ * OUT_OF_RANGE uses the same default close cooldown as the OOR_ALL_* rules — the
+ * guardian no longer re-centers (no repeat-OOR escalation), so all OOR closes are
+ * throttled uniformly.
  */
-export function deriveCooldown(
-  rule: RuleType,
-  ctx: { priorOorEvents: number },
-  c: CooldownConfig,
-): CooldownSpec | null {
+export function deriveCooldown(rule: RuleType, c: CooldownConfig): CooldownSpec | null {
   if (rule === "STOP_LOSS") {
     return { ms: c.stopLossCooldownMs, reason: "stop_loss" };
   }
   if (rule === "TAKE_PROFIT" || rule === "TRAILING_TP") {
     return { ms: c.takeProfitCooldownMs, reason: "take_profit" };
   }
-  if (rule === "OOR_ALL_QUOTE" || rule === "OOR_ALL_BASE") {
+  if (rule === "OOR_ALL_QUOTE" || rule === "OOR_ALL_BASE" || rule === "OUT_OF_RANGE") {
     return { ms: c.defaultCloseCooldownMs, reason: "oor_close" };
   }
   if (rule === "LOW_YIELD") {
     return { ms: c.lowYieldCooldownMs, reason: "low_yield" };
-  }
-  if (rule === "OUT_OF_RANGE") {
-    const totalOor = ctx.priorOorEvents + 1;
-    if (totalOor >= 3) {
-      return { ms: c.repeatOorCooldownMs, reason: "repeat_oor" };
-    }
-    return null;
   }
   return null;
 }

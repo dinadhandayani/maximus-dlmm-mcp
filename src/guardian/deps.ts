@@ -1,7 +1,6 @@
 import { getOnChainPositions } from "../chain/positions.js";
 import { getActiveBin } from "../chain/activeBin.js";
 import { closePosition } from "../chain/close.js";
-import { deployPosition } from "../chain/deploy.js";
 import { getPoolFeePerTvl24h, poolMetricsLogFragment } from "../screening/feeMetrics.js";
 import { getWalletBalances } from "../chain/balances.js";
 import type { ChainContext } from "../chain/context.js";
@@ -15,6 +14,9 @@ import { fetchDlmmPnlForPool } from "../chain/depositHistory.js";
  * `getActiveBin` is the price source for valuing the base side of a position
  * (without it, base holdings value at 0 -> a healthy in-range position reads a
  * large false loss).
+ *
+ * The guardian is exit-only: it has `closePosition` but NO `deployPosition`. The
+ * harness re-enters via the deploy_position MCP tool after an OOR close.
  */
 export interface DepositHistoryArgs {
   pool: string;
@@ -29,14 +31,13 @@ export interface GuardianDeps {
   getActiveBin: typeof getActiveBin;
   getPoolFeePerTvl24h: typeof getPoolFeePerTvl24h;
   closePosition: typeof closePosition;
-  deployPosition: typeof deployPosition;
   getWalletBalances: typeof getWalletBalances;
   getDepositHistory?: (
     ctx: ChainContext,
     args: DepositHistoryArgs,
   ) => Promise<Record<string, MeteoraPnlEntry | null>>;
   // Best-effort pool snapshot (TVL / 24h vol / fee-TVL / volatility) folded into
-  // guardian close/rebalance decision metrics. Optional: never gates an action.
+  // guardian close decision metrics. Optional: never gates an action.
   getPoolMetrics?: (ctx: ChainContext, pool: string) => Promise<Record<string, number>>;
 }
 
@@ -80,7 +81,7 @@ export function realGuardianDeps(): GuardianDeps {
   };
 
   return {
-    getOnChainPositions, getActiveBin, getPoolFeePerTvl24h, closePosition, deployPosition, getWalletBalances,
+    getOnChainPositions, getActiveBin, getPoolFeePerTvl24h, closePosition, getWalletBalances,
     getDepositHistory,
     getPoolMetrics: poolMetricsLogFragment,
   };

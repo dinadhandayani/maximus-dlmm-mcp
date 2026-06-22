@@ -1,6 +1,8 @@
-import { expect, test, vi } from "vitest";
-import { getPoolFeePerTvl24h, getPoolMetrics24h, getPoolVolume, getPoolSnapshotMetrics, poolMetricsLogFragment } from "../../src/screening/feeMetrics.js";
+import { beforeEach, expect, test, vi } from "vitest";
+import { getPoolFeePerTvl24h, getPoolMetrics24h, getPoolVolume, getPoolSnapshotMetrics, poolMetricsLogFragment, _clearPoolRowCache } from "../../src/screening/feeMetrics.js";
 import { makeTestContext } from "../helpers/chain.js";
+
+beforeEach(() => _clearPoolRowCache());
 
 function jsonResponse(body: unknown, ok = true): Response {
   return { ok, status: ok ? 200 : 500, json: async () => body } as unknown as Response;
@@ -42,7 +44,7 @@ test("getPoolMetrics24h falls back to active_tvl and returns null on missing fie
   const alt = makeTestContext({ fetchImpl: (vi.fn(async () => jsonResponse({ data: [{ active_tvl: 12_000, volume: 5_000, fee_active_tvl_ratio: 10 }] })) as unknown as typeof fetch) });
   expect(await getPoolMetrics24h(alt, "PoolA")).toEqual({ vol24hUsd: 5_000, tvlUsd: 12_000, feePerDayUsd: 1_200 }); // 10% of 12k
   const bad = makeTestContext({ fetchImpl: (vi.fn(async () => jsonResponse({ data: [{ tvl: 30_000, volume: 80_000 }] })) as unknown as typeof fetch) });
-  expect(await getPoolMetrics24h(bad, "PoolA")).toBeNull();
+  expect(await getPoolMetrics24h(bad, "PoolB")).toBeNull();
 });
 
 test("getPoolVolume returns row.volume for the requested timeframe", async () => {
@@ -67,7 +69,7 @@ test("poolMetricsLogFragment omits non-finite fields and returns {} on error", a
   const partial = makeTestContext({ fetchImpl: (vi.fn(async () => jsonResponse({ data: [{ tvl: 12_000, volume: 5_000 }] })) as unknown as typeof fetch) });
   expect(await poolMetricsLogFragment(partial, "PoolA")).toEqual({ tvlUsd: 12_000, vol24hUsd: 5_000 });
   const down = makeTestContext({ fetchImpl: (vi.fn(async () => jsonResponse({}, false)) as unknown as typeof fetch) });
-  expect(await poolMetricsLogFragment(down, "PoolA")).toEqual({});
+  expect(await poolMetricsLogFragment(down, "PoolB")).toEqual({});
 });
 
 test("getPoolVolume is null on non-OK, missing, or non-finite volume", async () => {
@@ -75,7 +77,42 @@ test("getPoolVolume is null on non-OK, missing, or non-finite volume", async () 
     const fetchImpl = (async () => ({ ok, status: ok ? 200 : 500, json: async () => body }) as unknown as Response) as unknown as typeof fetch;
     return { fetchImpl } as unknown as import("../../src/chain/context.js").ChainContext;
   }
+  // Each case uses a distinct pool so the per-pool cache doesn't mask the fetch.
   expect(await getPoolVolume(fetchCtx({ data: [{ volume: 1 }] }, false), "PoolA", "1h")).toBeNull();
-  expect(await getPoolVolume(fetchCtx({ data: [] }), "PoolA", "1h")).toBeNull();
-  expect(await getPoolVolume(fetchCtx({ data: [{ volume: "x" }] }), "PoolA", "1h")).toBeNull();
+  expect(await getPoolVolume(fetchCtx({ data: [] }), "PoolB", "1h")).toBeNull();
+  expect(await getPoolVolume(fetchCtx({ data: [{ volume: "x" }] }), "PoolC", "1h")).toBeNull();
+});
+
+// ── Cache / dedup (the bug this fix targets) ──
+
+test("two 24h reads of the same pool in one cycle share one fetch (dedup)", async () => {
+  // Regression: the guardian cycle calls getPoolFeePerTvl24h for the rule, then
+  // poolMetricsLogFragment for the decision log — previously TWO identical
+  // HTTP round-trips to the same /pools?timeframe=24h&pool_address=... row.
+  const fetchImpl = vi.fn(async () =>
+    jsonResponse({ data: [{ tvl: 30_000, volume: 80_000, fee_active_tvl_ratio: 2.0, volatility: 0.4 }] }),
+  ) as unknown as typeof fetch;
+  const ctx = makeTestContext({ fetchImpl });
+  await getPoolFeePerTvl24h(ctx, "PoolA");
+  await poolMetricsLogFragment(ctx, "PoolA");
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
+
+test("different timeframes do NOT share cache (24h vs 1h are independent)", async () => {
+  const fetchImpl = vi.fn(async () => jsonResponse({ data: [{ volume: 1 }] })) as unknown as typeof fetch;
+  const ctx = makeTestContext({ fetchImpl });
+  await getPoolMetrics24h(ctx, "PoolA");      // 24h
+  await getPoolVolume(ctx, "PoolA", "1h");    // 1h — different key
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+});
+
+test("cache miss after TTL expires → re-fetches", async () => {
+  const fetchImpl = vi.fn(async () => jsonResponse({ data: [{ fee_active_tvl_ratio: 2.0 }] })) as unknown as typeof fetch;
+  const ctx = makeTestContext({ fetchImpl });
+  await getPoolFeePerTvl24h(ctx, "PoolA");
+  vi.useFakeTimers();
+  vi.advanceTimersByTime(61_000); // past the 60s TTL
+  await getPoolFeePerTvl24h(ctx, "PoolA");
+  vi.useRealTimers();
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
 });

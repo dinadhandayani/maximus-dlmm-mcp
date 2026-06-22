@@ -4,6 +4,7 @@ import { openDb } from "../../src/db/open.js";
 import { insertPosition, getPosition } from "../../src/db/repos/positions.js";
 import { seedDefaults } from "../../src/db/repos/config.js";
 import { latestSnapshot } from "../../src/db/repos/snapshots.js";
+import { recentDecisions } from "../../src/db/repos/decisions.js";
 import { runGuardianCycle } from "../../src/guardian/cycle.js";
 import { createMutex } from "../../src/guardian/mutex.js";
 import { makeTestContext } from "../helpers/chain.js";
@@ -27,7 +28,6 @@ function deps(over: Partial<GuardianDeps> = {}): GuardianDeps {
     getActiveBin: vi.fn(async () => ({ binId: 100, price: 1 })),
     getPoolFeePerTvl24h: vi.fn(async () => 0.1),
     closePosition: vi.fn(async () => ({ success: true, txs: ["SIG"] })),
-    deployPosition: vi.fn(async () => ({ success: true, position: "pos2", lowerBinId: 95, upperBinId: 115 })),
     getWalletBalances: vi.fn(async () => ({ wallet: "w", solBalance: 0, tokens: [] })),
     ...over,
   } as GuardianDeps;
@@ -130,4 +130,25 @@ test("excludes paper- positions from the deposit fetch (self path)", async () =>
   expect(getDepositHistory).not.toHaveBeenCalled();
   // self path: (1.2 + 0 + 0 - 1)/1*100 = 20
   expect(latestSnapshot(db, "paper-abc")?.pnl_pct).toBeCloseTo(20, 6);
+});
+
+test("OOR-but-STAY does NOT spam the decisions table (regression: was ~120 DIAGNOSTIC rows/wait)", async () => {
+  // A position pumped past its upper bin (OOR above) but hasn't reached the
+  // oorAllQuoteWaitMinutes threshold stays STAY. Previously each guardian tick
+  // wrote a `DIAGNOSTIC` decision row — over a 180min wait that buried real
+  // decisions in get_recent_decisions. The OOR streak is already in snapshots;
+  // the decision table must stay clean.
+  const ctx = makeTestContext({ dryRun: false });
+  const d = deps({
+    // activeBin 150 > upperBin 110 → OOR above; value still ~1 so no STOP_LOSS.
+    getOnChainPositions: vi.fn(async () => [oc({ activeBin: 150, inRange: false, currentValueSol: 1, quoteAmount: 1, baseAmount: 0 })]),
+    getActiveBin: vi.fn(async () => ({ binId: 150, price: 1 })),
+  });
+  // Run 3 consecutive ticks — previously this wrote 3 DIAGNOSTIC rows.
+  await runGuardianCycle(ctx, db, createMutex(), d, 60_000);
+  await runGuardianCycle(ctx, db, createMutex(), d, 120_000);
+  await runGuardianCycle(ctx, db, createMutex(), d, 180_000);
+  const diagnostics = recentDecisions(db, 50).filter((r) => r.action === "DIAGNOSTIC");
+  expect(diagnostics).toEqual([]);
+  expect(getPosition(db, "pos1")?.status).toBe("open"); // still waiting, not closed
 });

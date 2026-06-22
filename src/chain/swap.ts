@@ -99,12 +99,20 @@ export async function swapToken(ctx: ChainContext, args: SwapArgs): Promise<Swap
       status?: string;
       signature?: string;
       error?: string;
-      code?: string;
+      code?: string | number;
       inputAmountResult?: number;
       outputAmountResult?: number;
     };
-    if (result.status !== "Succeeded" || !result.signature) {
-      console.error(`${tag} execute not succeeded: status=${result.status ?? "?"} error=${result.error ?? "-"} code=${result.code ?? "-"} sig=${result.signature ?? "-"}`);
+    // Jupiter /execute success: `code === 0` (numeric; negative = error) per the
+    // Order & Execute docs, with `status: "Success"` as the string indicator.
+    // The on-chain tx may already be confirmed even when status parsing is off,
+    // so treat code 0 OR status "Success" as success — but always require a
+    // signature. (A prior check demanded `status === "Succeeded"`, which the real
+    // API never returns — every live swap was misreported as failed.)
+    const codeOk = result.code !== undefined && Number(result.code) === 0;
+    const statusOk = typeof result.status === "string" && result.status.toLowerCase() === "success";
+    if (!(codeOk || statusOk) || !result.signature) {
+      console.error(`${tag} execute not succeeded: status=${result.status ?? "?"} code=${result.code ?? "-"} error=${result.error ?? "-"} sig=${result.signature ?? "-"}`);
       return { success: false, error: `swap status ${result.status ?? "unknown"}${result.error ? ` (${result.error})` : ""}` };
     }
     console.log(`${tag} SUCCEEDED sig=${result.signature} out=${result.outputAmountResult}`);

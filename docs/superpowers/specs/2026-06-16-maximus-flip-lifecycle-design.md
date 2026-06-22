@@ -1,5 +1,12 @@
 # Maximus Bid-Ask Flip Lifecycle — Design (Sub-project 3 of 3)
 
+> ⚠️ **ABANDONED (2026-06-22).** The flip lifecycle (`flip.ts`, `deploy_flip`
+> tool, managed-position routing) was removed. No flip code ships today; the
+> guardian manages any historically-labeled `bid_ask_flip` rows via the standard
+> rules (STOP_LOSS / TRAILING_TP / OUT_OF_RANGE / LOW_YIELD). This spec is kept
+> for history only — do not implement from it as-is. See
+> `docs/strategy-recipes.md` ("Abandoned: bid_ask_flip") and `CLAUDE.md`.
+
 **Date:** 2026-06-16
 **Status:** Design (self-driven; user delegated). Final sub-project of the strategy work.
 

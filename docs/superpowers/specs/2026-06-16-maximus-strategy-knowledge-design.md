@@ -1,5 +1,13 @@
 # Maximus Strategy Knowledge + Sizing — Design (Sub-project 1 of 3)
 
+> ⚠️ **PARTIALLY SUPERSEDED (2026-06-22).** The strategy *catalog* portion of
+> this design was removed — `src/strategy/catalog.ts` and the `get_strategies`
+> MCP tool no longer exist. Meteora's 3 on-chain `StrategyType`s
+> (`spot`/`curve`/`bid_ask`) are what Maximus routes on; deploy recipes are
+> harness-side knowledge in `docs/strategy-recipes.md`. The **sizing**
+> (`sizingGuard`), **entry** (`entryGate`), and **watchTrigger** portions of
+> this design are still live.
+
 **Date:** 2026-06-16
 **Status:** Design (pending review)
 **Part of:** "How the agent chooses a strategy." Three sub-projects, this is #1.
