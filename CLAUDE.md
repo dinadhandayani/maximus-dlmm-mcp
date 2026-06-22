@@ -57,14 +57,14 @@ src/db/              better-sqlite3 (NOT JSON files). schema.ts + 9 tables; repo
 src/screening/       discoverPools (Meteora API) → rejectReason (pure hard filters) → scoreCandidate → screenPools (the screen_pools tool). token.ts = Jupiter research. feeMetrics = LOW_YIELD signal.
 src/guardian/        rules.ts (pure evaluateRules + deriveCooldown), state.ts (derivePositionState: pnl%, peak, OOR streak, minutesOpen), deps.ts (injectable chain ops), executor.ts (executeDecision under mutex), cycle.ts (runGuardianCycle: per-pool price resolver), scheduler.ts (non-overlapping interval), mutex.ts.
 src/strategy/        sizing.ts (suggestSizing advisory + sizingGuard HARD cap), entry.ts (entryGate economics), bins.ts (suggestBins advisory volatility-scaled range, folded into screening_context), watchTrigger.ts (pure watchlist re-entry trigger). No strategy catalog in code — Meteora has 3 on-chain StrategyTypes (spot/curve/bid_ask, in chain/lifecycleHelpers.ts); deploy recipes live in docs/strategy-recipes.md for the harness.
-src/mcp/             tools.ts (buildTools — 26 tools), server.ts (registerTools + StreamableHTTP, 401 gate, localhost-bound), auth.ts (checkBearer, fail-closed).
+src/mcp/             tools.ts (buildTools — 25 tools), server.ts (registerTools + StreamableHTTP, 401 gate, localhost-bound), auth.ts (checkBearer, fail-closed).
 ```
 
 PnL uses the full-meridian identity, hybrid-sourced (`derivePositionState` in `state.ts`, not `chain/`). For **real** positions the guardian cycle batch-fetches per-pool deposit/withdraw/claimed-fee history from the Meteora `/pnl` API (`chain/depositHistory.ts`, sig+TTL cached in `realGuardianDeps`'s `getDepositHistory` closure, `depositCacheTtlSec` default 300, `paper-*` excluded): `pnl = currentValueSol + unclaimedFee + withdrawals + claimedFees − deposits`, over deposits. When the API is down / returns deposits ≤ 0, and always for **paper** positions, it falls back to a self-record path: `currentValueSol + unclaimedFee + claimed_fees_sol − deploy_amount_sol`, over `deploy_amount_sol`. The `claimed_fees_sol` column is folded in so a mid-life `claim_fees` (recorded by that MCP tool, live + non-paper only) never fabricates a loss. Meteora's *precomputed* pnl pct is deliberately ignored (stale → would falsely suppress exits). This `pnlPct` gates STOP_LOSS / TRAILING_TP. See `docs/superpowers/specs/2026-06-18-maximus-fullmeridian-pnl-design.md`.
 
-## MCP tools (26)
+## MCP tools (25)
 
-Read/research: `screen_pools`, `list_positions`, `get_wallet_balance`, `get_active_bin`, `get_token_info`, `get_token_narrative`, `enrich_token` (GMGN smart-money/rug-risk + narrative lookup by mint — call on a finalist from screening before deploy), `get_recent_decisions`, `get_config`, `get_screening_config`, `get_sizing`, `check_entry`.
+Read/research: `screen_pools`, `list_positions`, `get_wallet_balance`, `get_active_bin`, `get_token_info`, `get_token_narrative`, `get_recent_decisions`, `get_config`, `get_screening_config`, `get_sizing`, `check_entry`.
 Watchlist (pre-entry candidates): `watch_add`, `watch_remove`, `list_watch`, `check_watch`. Holds pools that passed token-safety but failed entry timing (too thin) so the harness can re-poll a short list on a tight cadence instead of re-running discovery. Each carries a short-window volume re-entry trigger (defaults to `minEntryVol1hUsd`). `check_watch` self-fetches TWO things from Meteora: the LIVE trigger-window volume (`getPoolVolume` at `triggerTimeframe`, default `"1h"`) for the trigger, AND the LIVE 24h vol/TVL/fees (`getPoolMetrics24h`) for the economics gate — the harness needs no external fetch. It evaluates the short-window volume trigger via pure `watchTrigger.ts`, and — when a position size is given — folds in the full `entryGate` economics (still 24h), returning `deployReady = triggered AND entry.ok` (one call replaces check_watch+check_entry). The trigger uses a short window (default 1h) for fast wake-up detection; the economics gate stays on 24h for stable rate. Size is passed as `positionSol` (the unit `get_sizing` returns; converted to USD internally via the live SOL/USD price from `getTokenInfo(SOL_MINT)`) or `positionUsd` directly. Pass `triggerVolUsd` to override the live trigger fetch and `vol24hUsd` to override the live economics fetch with manual numbers. Fail-safe: live-fetch failure or bad data → not triggered / not deploy-ready. Distinct from `pool_memory` (post-trade scorecard) and `cooldowns` (post-action throttle).
 Config/lists: `update_config`, `update_screening_config`, `blacklist_add/remove`, `blocklist_add/remove`.
 
@@ -82,7 +82,7 @@ Deploy takes a Meteora `StrategyType` (`spot` / `curve` / `bid_ask`) plus `binsB
 
 ## Env vars (`.env`, see `.env.example`)
 
-`WALLET_PRIVATE_KEY`, `RPC_URL`, `HELIUS_API_KEY`, `JUPITER_API_KEY`, `GMGN_CLI_PATH` (optional; absolute path to gmgn-cli for token enrichment — unset = enrichment disabled, discovery still works), `MCP_PORT` (8080), `MCP_AUTH_TOKEN` (must NOT be the placeholder), `DB_PATH`, `DRY_RUN` (default true), `LOG_LEVEL`.
+`WALLET_PRIVATE_KEY`, `RPC_URL`, `HELIUS_API_KEY`, `JUPITER_API_KEY`, `MCP_PORT` (8080), `MCP_AUTH_TOKEN` (must NOT be the placeholder), `DB_PATH`, `DRY_RUN` (default true), `LOG_LEVEL`.
 
 ## Workflow / design docs
 

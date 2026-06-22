@@ -68,7 +68,6 @@ EVERY RUN, in order:
 5. CROSS-CHECK NARRATIVE & REGIME with gmgn-market: is the token actually trending / has momentum, or dead? Drop pools whose token shows no real demand. Use this to classify the market regime (dumping / ranging / trending-up).
 6. For the top 3-4 survivors, run the SAFETY GATE per token with gmgn-token:
    - Reject if: honeypot, rug score high (treat >0.3 as hard reject, tune from playbook), not open-source, liquidity thin or dev-controlled, holders dominated by bundlers/dev/rat traders. GMGN safety OVERRIDES a tempting yield — a high feeTvl on a ruggable token is a trap.
-   - Fallback: if the gmgn-token skill is unavailable, call Maximus `enrich_token(mint)` on the finalist to get smart-money count / rug-risk / holder concentration + ChainInsight narrative in one lookup.
 7. For tokens that PASS safety, confirm CONVICTION with gmgn-track: are smart-money / credible KOL wallets buying (not dumping)? Smart-money exiting = downgrade or skip.
 8. NARRATIVE DEEP-READ (top 1-2 finalists only): combine THREE sources and cross-verify —
    - quick web search (token name + "Solana" + recent days) for fresh narrative/news/sentiment,

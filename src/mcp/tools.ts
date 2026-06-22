@@ -16,7 +16,6 @@ import { swapToken } from "../chain/swap.js";
 import { screenPools } from "../screening/screen.js";
 import { buildScreeningContext } from "../screening/context.js";
 import { getTokenInfo, getTokenNarrative } from "../screening/token.js";
-import { getGmgnTokenDataSafe } from "../screening/gmgn.js";
 import { listOpenPositions, getPosition, insertPosition, closePosition as dbClosePosition, incrementClaimedFees } from "../db/repos/positions.js";
 import { recordDeploy } from "../db/repos/poolMemory.js";
 import { appendDecision, recentDecisions } from "../db/repos/decisions.js";
@@ -63,7 +62,7 @@ export function buildTools(): Record<string, ToolDef> {
     // ── Read / research ──
     screen_pools: {
       description:
-        "Ranked discovery for immediate deploy decisions: discover Meteora pools, exclude held/cooldown/blacklisted, apply the operator's DB-stored hard filters, score survivors, return the top-N by score. Use when you want a shortlist of the best deploy candidates right now, governed by the operator's configured thresholds (see get_screening_config). Does NOT enrich with GMGN/narrative — call enrich_token on a finalist once you've picked one.",
+        "Ranked discovery for immediate deploy decisions: discover Meteora pools, exclude held/cooldown/blacklisted, apply the operator's DB-stored hard filters, score survivors, return the top-N by score. Use when you want a shortlist of the best deploy candidates right now, governed by the operator's configured thresholds (see get_screening_config). Does NOT enrich with safety/narrative — use the gmgn-token skill (GMGN smart-money/rug-risk) and get_token_narrative (ChainInsight) on a finalist once you've picked one.",
       inputSchema: { limit: z.number().int().positive().max(50).optional() },
       handler: (t, a) => screenPools(t.ctx, t.db, { limit: a.limit as number | undefined, config: getScreeningConfig(t.db) }),
     },
@@ -72,19 +71,6 @@ export function buildTools(): Record<string, ToolDef> {
         "Cron prefetch bundle: wallet free SOL, sizing + caps, active entry/guardian gate thresholds, and a compact ranked pool shortlist (the same screen_pools result, verbose priceTrend/score dropped) with a per-pool volatility-scaled bin suggestion. One call replaces the get_wallet_balance + get_sizing + get_config + screen_pools round-trip. Intended for the screening cron lane; for ad-hoc pool-only discovery without the wallet/sizing payload, use screen_pools instead.",
       inputSchema: { limit: z.number().int().positive().max(50).optional() },
       handler: (t, a) => buildScreeningContext(t.ctx, t.db, { limit: a.limit as number | undefined }),
-    },
-    enrich_token: {
-      description:
-        "Safety/narrative enrichment for a token you've selected from a shortlist: GMGN (smart-money count, KOL count, rug-risk score, dev/top-holder %, renounced) + ChainInsight narrative. Lookup by mint — no discovery re-run. Call after screening_context/screen_pools once you've picked a finalist to validate before deploy. Returns safe defaults (rugRisk=1, no narrative) when GMGN is disabled (GMGN_CLI_PATH unset) or the fetch fails.",
-      inputSchema: { mint: z.string() },
-      handler: async (t, a) => {
-        const mint = a.mint as string;
-        const [gmgn, narrative] = await Promise.all([
-          getGmgnTokenDataSafe(mint),
-          getTokenNarrative(t.ctx, mint),
-        ]);
-        return { mint, gmgn, narrative: narrative.narrative, status: narrative.status };
-      },
     },
     list_positions: {
       description: "List open positions with current on-chain value and PnL%.",
