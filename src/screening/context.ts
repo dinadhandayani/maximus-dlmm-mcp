@@ -95,7 +95,13 @@ function compact(
     // Advisory sol-side range scaled by the pool's volatility. The harness may
     // override freely; this is a starting point, not a constraint.
     suggestedBins: suggestBins(
-      { volatility: p.volatility, binStep: p.binStep, side: "sol" },
+      {
+        volatility: p.volatility,
+        binStep: p.binStep,
+        side: "sol",
+        priceChangePct: p.priceChangePct,
+        priceTrend: p.priceTrend ? JSON.parse(p.priceTrend) : undefined,
+      },
       binCfg,
     ),
     // Advisory PVP flag from the precomputed top-K map. Absent = not checked.
