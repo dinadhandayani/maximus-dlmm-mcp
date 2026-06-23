@@ -20,3 +20,4 @@ maximus daemon up — MCP on 8080, guardian every 10000ms, DRY_RUN=false, PAPER=
 [swap] J4Y92j→So1111 amount=20253.854898 host=https://api.jup.ag
 [swap] J4Y92j→So1111 amount=20253.854898 order ok, signing + executing
 [swap] J4Y92j→So1111 amount=20253.854898 execute not succeeded: status=Success error=- code=0 sig=nngJ4Jh6e5S11pb79UjGsHUTX2SJKqrDqWDpbrmjqKH71jHQxUVmg4RyEhuSS1swT2naasi3d8Z5ENpcFEk4Muo
+Terminated

@@ -97,10 +97,10 @@ test("classifyRegime: ranging for small changes", () => {
 });
 
 test("classifyRegime: uses priceTrend array when available", () => {
-  // Trending-up pattern: [up, up, up, up] (recent first)
-  expect(classifyRegime(2, [100, 90, 80, 70])).toBe("trending-up");
-  // Dumping pattern: [down, down, down, down]
-  expect(classifyRegime(-2, [70, 80, 90, 100])).toBe("dumping");
+  // Trending-up pattern: [70, 80, 90, 100] (oldest-first, prices going up)
+  expect(classifyRegime(2, [70, 80, 90, 100])).toBe("trending-up");
+  // Dumping pattern: [100, 90, 80, 70] (oldest-first, prices going down)
+  expect(classifyRegime(-2, [100, 90, 80, 70])).toBe("dumping");
 });
 
 test("hybrid bins: trending-up regime adds alternatives field", () => {

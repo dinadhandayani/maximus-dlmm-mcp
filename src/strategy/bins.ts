@@ -64,27 +64,27 @@ export function estimateCoveragePct(bins: number, binStep: number, above: boolea
 
 /**
  * Classify price regime based on 24h change and trend array.
- * Trend array is most-recent-first (index 0 = latest candle).
+ * Trend array is oldest-first (index 0 = oldest candle, higher index = newer).
  */
 export function classifyRegime(priceChangePct: number, priceTrend?: number[]): PriceRegime {
   const up = priceChangePct >= 5;
   const down = priceChangePct <= -5;
 
   if (priceTrend && priceTrend.length >= 4) {
-    // Check trend direction: count how many of recent 4 are up vs down
-    // priceTrend is recent-first, so we compare each element with the NEXT (older) one
+    // Check trend direction: count consecutive price movements
+    // priceTrend is oldest-first, so we compare adjacent pairs
     const recent = priceTrend.slice(0, 4);
     let ups = 0;
     let downs = 0;
     for (let i = 0; i < recent.length - 1; i++) {
-      const current = recent[i];     // newer price
-      const older = recent[i + 1];   // older price
-      const goingUp = current > older;  // price went up over time
-      const goingDown = current < older; // price went down over time
+      const older = recent[i];       // older price (lower index)
+      const newer = recent[i + 1];   // newer price (higher index)
+      const goingUp = newer > older;   // price went up over time
+      const goingDown = newer < older; // price went down over time
       if (goingUp) ups++;
       if (goingDown) downs++;
     }
-    // Need majority of 3 comparisons (skip index 0)
+    // Need majority of 3 comparisons
     if (ups >= 2) return "trending-up";
     if (downs >= 2) return "dumping";
   }
