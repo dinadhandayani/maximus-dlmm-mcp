@@ -155,29 +155,72 @@ export function buildTools(): Record<string, ToolDef> {
       },
     },
 
-    check_entry: {
+    check_pool: {
       description:
-        "Entry economics gate: given a pool's 24h volume, fees-per-day (USD), TVL, and the intended position size (USD), returns whether the position clears the dead-pool volume floor AND the size-diluted daily fee-yield hurdle. Advisory — call before deploy. Read-only.",
+        "Evaluate ANY pool for entry (no watchlist required). The volume trigger uses the configured short window (default 1h) via a live fetch. The economics gate uses 24h metrics from the same live fetch. Pass positionSol or positionUsd to run the full entry economics gate. deployReady = triggered AND entry.ok. Fail-safe: live fetch failure or bad data → not triggered / not deploy-ready. Use for screening new pools; use check_watch for watchlist monitoring.",
       inputSchema: {
-        vol24hUsd: z.number(),
-        feePerDayUsd: z.number(),
-        poolTvlUsd: z.number(),
-        positionUsd: z.number(),
+        pool: z.string(),
+        positionSol: z.number().optional(),
+        positionUsd: z.number().optional(),
       },
       handler: async (t, a) => {
+        const pool = a.pool as string;
         const cfg = getConfig(t.db);
-        return entryGate(
-          {
-            vol24hUsd: a.vol24hUsd as number,
-            feePerDayUsd: a.feePerDayUsd as number,
-            poolTvlUsd: a.poolTvlUsd as number,
-            positionUsd: a.positionUsd as number,
-          },
-          {
-            minEntryVol24hUsd: cfg.minEntryVol24hUsd,
-            minEntryDailyYieldPct: cfg.minEntryDailyYieldPct,
-          },
-        );
+
+        // Economics (24h) for the entry gate: always live fetch.
+        const live = await getPoolMetrics24h(t.ctx, pool);
+        let vol24hUsd: number | null;
+        let feePerDayUsd: number | undefined;
+        let poolTvlUsd: number | undefined;
+        if (live) {
+          vol24hUsd = live.vol24hUsd;
+          feePerDayUsd = live.feePerDayUsd;
+          poolTvlUsd = live.tvlUsd;
+        } else {
+          vol24hUsd = null;
+        }
+
+        // Trigger volume over the configured SHORT window: live fetch.
+        const curTriggerVolUsd = await getPoolVolume(t.ctx, pool, cfg.triggerTimeframe);
+        const trigger =
+          curTriggerVolUsd === null
+            ? { triggered: false, reason: "live trigger volume unavailable" }
+            : evalWatchTrigger(curTriggerVolUsd, cfg.minEntryVol1hUsd);
+
+        // Resolve the position size in USD for the economics gate.
+        let positionUsd = a.positionUsd as number | undefined;
+        const positionSol = a.positionSol as number | undefined;
+        let solPriceUsd: number | undefined;
+        if (positionUsd === undefined && positionSol !== undefined) {
+          const p = (await getTokenInfo(t.ctx, SOL_MINT))[0]?.price;
+          if (typeof p === "number" && Number.isFinite(p) && p > 0) {
+            solPriceUsd = p;
+            positionUsd = positionSol * p;
+          }
+        }
+        const canEntry =
+          vol24hUsd !== null && positionUsd !== undefined && feePerDayUsd !== undefined && poolTvlUsd !== undefined;
+        const entry = canEntry
+          ? entryGate(
+              { vol24hUsd: vol24hUsd as number, feePerDayUsd: feePerDayUsd as number, poolTvlUsd: poolTvlUsd as number, positionUsd: positionUsd as number },
+              { minEntryVol24hUsd: cfg.minEntryVol24hUsd, minEntryDailyYieldPct: cfg.minEntryDailyYieldPct },
+            )
+          : null;
+
+        return {
+          pool,
+          source: "live",
+          vol24hUsd,
+          triggerTimeframe: cfg.triggerTimeframe,
+          curTriggerVolUsd: curTriggerVolUsd ?? null,
+          triggered: trigger.triggered,
+          reason: trigger.reason,
+          triggerVolUsd: cfg.minEntryVol1hUsd,
+          positionUsd: positionUsd ?? null,
+          solPriceUsd: solPriceUsd ?? null,
+          entry,
+          deployReady: trigger.triggered && entry !== null && entry.ok,
+        };
       },
     },
 
