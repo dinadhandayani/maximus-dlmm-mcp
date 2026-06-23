@@ -100,7 +100,11 @@ function compact(
         binStep: p.binStep,
         side: "sol",
         priceChangePct: p.priceChangePct,
-        priceTrend: p.priceTrend ? JSON.parse(p.priceTrend) : undefined,
+        priceTrend: p.priceTrend
+          ? Array.isArray(p.priceTrend)
+            ? (p.priceTrend as number[])
+            : JSON.parse(p.priceTrend as string)
+          : undefined,
       },
       binCfg,
     ),
