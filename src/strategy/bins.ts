@@ -46,8 +46,7 @@ export interface BinSuggestion {
   regime: PriceRegime;
   /** Alternative bin options for different scenarios (LLM can override based on thesis). */
   alternatives: Record<string, BinOption>;
-  /** Code's recommendation based on regime (LLM may override). */
-  recommendation: string;
+  /** Removed — LLM judges which alternative fits from 3 options (conservative/momentum/balanced). */
 }
 
 /**
@@ -73,7 +72,7 @@ export function classifyRegime(priceChangePct: number, priceTrend?: number[]): P
   if (priceTrend && priceTrend.length >= 4) {
     // Check trend direction: count consecutive price movements
     // priceTrend is oldest-first, so we compare adjacent pairs
-    const recent = priceTrend.slice(0, 4);
+    const recent = priceTrend.slice(-4);
     let ups = 0;
     let downs = 0;
     for (let i = 0; i < recent.length - 1; i++) {
@@ -192,43 +191,34 @@ export function suggestBins(input: BinSuggestionInput, cfg: BinSuggestionConfig)
     };
   }
 
-  // Select default based on regime
+  // Select default based on regime — recommendation removed, LLM picks from alternatives
   let selected: BinOption;
-  let recommendation: string;
+
 
   switch (regime) {
     case "trending-up":
       selected = momentum;
-      recommendation = "momentum";
       break;
     case "dumping":
       selected = conservative;
-      recommendation = "conservative";
       break;
     default:
       selected = balanced;
-      recommendation = "balanced";
   }
 
-  // SOL-side or token-side hard constraint
-  // Token-side: all bins above active bin
-  // SOL-side: all bins below active bin
+  // Apply side-specific constraints
+  // Token-side: all bins above active bin (we're providing token liquidity)
+  // SOL-side: we're providing SOL liquidity, but can choose any distribution
   if (isToken) {
+    // Token-side: all alternatives use same total bins but all above
     conservative.binsBelow = 0;
     conservative.binsAbove = baseBins;
     momentum.binsBelow = 0;
     momentum.binsAbove = baseBins;
     balanced.binsBelow = 0;
     balanced.binsAbove = baseBins;
-  } else {
-    // SOL-side: force all bins below
-    conservative.binsBelow = baseBins;
-    conservative.binsAbove = 0;
-    momentum.binsBelow = baseBins;
-    momentum.binsAbove = 0;
-    balanced.binsBelow = baseBins;
-    balanced.binsAbove = 0;
   }
+  // SOL-side: keep the calculated ratios (no override needed)
 
   // Apply side constraint to selected
   const binsBelow = isToken ? 0 : selected.binsBelow;
@@ -236,11 +226,11 @@ export function suggestBins(input: BinSuggestionInput, cfg: BinSuggestionConfig)
 
   const lowerPct = estimateCoveragePct(binsBelow, binStep, false);
   const upperPct = estimateCoveragePct(binsAbove, binStep, true);
-  const coveragePct = Math.abs(isToken ? upperPct : lowerPct);
+  const coveragePct = Math.abs(lowerPct) + Math.abs(upperPct);
 
   const usable = Number.isFinite(volatility) && volatility > 0;
   const basis = usable
-    ? `vol=${volatility.toFixed(2)}, regime=${regime} → ${binsBelow}/${binsAbove} (${recommendation})`
+    ? `vol=${volatility.toFixed(2)}, regime=${regime} → ${binsBelow}/${binsAbove}`
     : `vol unusable (${volatility}) → minimum ${cfg.minBins} bins (${side}-side)`;
 
   return {
@@ -262,6 +252,5 @@ export function suggestBins(input: BinSuggestionInput, cfg: BinSuggestionConfig)
         ? { binsBelow: 0, binsAbove: baseBins, reason: "Token-side only" }
         : balanced,
     },
-    recommendation,
   };
 }

@@ -17,6 +17,7 @@ function raw(over: Record<string, unknown> = {}) {
   return {
     pool_address: "PoolA", name: "X-SOL", tvl: 50000, volume: 20000, fee_active_tvl_ratio: 0.1,
     volatility: 0.2, dlmm_params: { bin_step: 100 }, base_token_holders: 1000, pool_type: "dlmm",
+    swap_count: 200, unique_traders: 100,
     token_x: { address: "MintX", symbol: "X", market_cap: 500000, organic_score: 80, dev: "DevA" },
     token_y: { address: "So11111111111111111111111111111111111111112", symbol: "SOL", organic_score: 90 },
     ...over,
@@ -43,6 +44,9 @@ test("bundles wallet + sizing + gates + compact shortlist (no priceTrend/score)"
   expect(out.shortlist).toHaveLength(1);
   const p = out.shortlist[0];
   expect(p).toMatchObject({ pool: "PoolA", baseMint: "MintX", symbol: "X-SOL", tvl: 50000, feeTvl: 0.1, binStep: 100, holders: 1000, warnings: false });
+  // trade activity (liveness) forwarded so the harness can judge thin pools
+  expect(p.swaps).toBe(200);
+  expect(p.traders).toBe(100);
   // organic scores are forwarded so the harness can judge manipulation risk
   expect(typeof p.organic).toBe("number");
   expect(typeof p.quoteOrganic).toBe("number");

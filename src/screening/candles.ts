@@ -13,6 +13,19 @@ export interface Candle {
 /** GeckoTerminal API base (public, no key). */
 const GECKO_BASE = "https://api.geckoterminal.com/api/v2";
 
+/** Supported candle intervals. */
+export type CandleInterval = "5m" | "15m" | "1h" | "4h";
+
+/** Maps an interval to a GeckoTerminal OHLCV endpoint + aggregate value. */
+function intervalConfig(interval: CandleInterval): { endpoint: string; aggregate: number } {
+  switch (interval) {
+    case "5m":   return { endpoint: "minute", aggregate: 5 };
+    case "15m":  return { endpoint: "minute", aggregate: 15 };
+    case "1h":   return { endpoint: "hour", aggregate: 1 };
+    case "4h":   return { endpoint: "hour", aggregate: 4 };
+  }
+}
+
 /** In-process TTL cache for GeckoTerminal OHLCV fetches, keyed by `pool|interval|aggregate`.
  *  Mirrors the feeMetrics cache pattern: caches both hits and misses so a flaky
  *  endpoint isn't hammered on repeated calls within a screening cycle. */
@@ -29,30 +42,28 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : NaN;
 }
 
-function aggregateFor(interval: "5m" | "15m"): number {
-  // GeckoTerminal `/ohlcv/minute?aggregate=N` returns N-minute candles.
-  return interval === "15m" ? 15 : 5;
-}
-
 /**
  * Fetch OHLCV candles for a Solana pool via GeckoTerminal's public OHLCV API.
  * Returns candles sorted oldest → newest (so closes[length-1] is the latest).
  * Fail-safe: any error or empty response returns []. Never throws — callers
  * (indicator compute) treat [] as "insufficient data" and return null signals.
  *
- * @param interval "5m" (default) or "15m" — translates to aggregate=5/15 minute buckets
- * @param limit max candles to fetch (default 298 — enough for RSI-2, Supertrend-10, BB-20, Fib)
+ * @param interval "5m" (default), "15m", "1h", or "4h" — translates to the
+ *   appropriate GeckoTerminal OHLCV endpoint (/ohlcv/minute or /ohlcv/hour).
+ *   Use "1h" for trend-structure analysis (descending peaks, multi-cycle
+ *   pump-dump detection) over a 24-72h+ window.
+ * @param limit max candles to fetch (default 298)
  */
 export async function getCandles(
   ctx: ChainContext,
   poolAddress: string,
-  opts: { interval?: "5m" | "15m"; limit?: number; ttlMs?: number } = {},
+  opts: { interval?: CandleInterval; limit?: number; ttlMs?: number } = {},
 ): Promise<Candle[]> {
   const interval = opts.interval ?? "5m";
   const limit = opts.limit ?? 298;
   const ttlMs = opts.ttlMs ?? DEFAULT_TTL_MS;
-  const aggregate = aggregateFor(interval);
-  const key = `${poolAddress}|${interval}|${aggregate}|${limit}`;
+  const { endpoint, aggregate } = intervalConfig(interval);
+  const key = `${poolAddress}|${endpoint}|${aggregate}|${limit}`;
 
   const now = Date.now();
   const cached = candleCache.get(key);
@@ -60,7 +71,7 @@ export async function getCandles(
 
   let candles: Candle[] = [];
   try {
-    const url = `${GECKO_BASE}/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/minute?aggregate=${aggregate}&limit=${limit}`;
+    const url = `${GECKO_BASE}/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/${endpoint}?aggregate=${aggregate}&limit=${limit}`;
     const res = await ctx.fetchImpl(url);
     if (res.ok) {
       const body = (await res.json()) as {

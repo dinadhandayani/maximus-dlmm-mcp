@@ -7,9 +7,18 @@ import { suggestSizing } from "../strategy/sizing.js";
 import { suggestBins, type BinSuggestionConfig, type BinSuggestion } from "../strategy/bins.js";
 import { enrichPvpRisk, type PvpRisk } from "./pvp.js";
 import { enrichIndicators, type IndicatorResult } from "./indicators.js";
+import type { CandleInterval } from "./candles.js";
 import type { Preset } from "../strategy/indicators.js";
 import { screenPools } from "./screen.js";
 import type { Candidate } from "./types.js";
+
+/** Normalize the config-stored interval string to a valid CandleInterval. */
+function normalizeInterval(s: string): CandleInterval {
+  switch (s) {
+    case "5m": case "15m": case "1h": case "4h": return s;
+    default: return "5m";
+  }
+}
 
 /** One compact pool row for the screening prefetch bundle — the verbose
  *  `priceTrend` array and `score` are dropped; only the fields the cron runner
@@ -36,6 +45,8 @@ export interface ScreeningContextPool {
   priceChangePct: number;
   tokenAgeH: number | null;
   warnings: boolean;
+  swaps: number;
+  traders: number;
   suggestedBins: BinSuggestion;
   pvpRisk?: PvpRisk;
   indicators?: IndicatorResult;
@@ -92,6 +103,8 @@ function compact(
       p.hasHighSupplyConcentration ||
       p.hasHighSingleOwnership ||
       p.quoteHasCriticalWarnings,
+    swaps: p.swapCount,
+    traders: p.uniqueTraders,
     // Advisory sol-side range scaled by the pool's volatility. The harness may
     // override freely; this is a starting point, not a constraint.
     suggestedBins: suggestBins(
@@ -167,7 +180,7 @@ export async function buildScreeningContext(
         screened.candidates.map((c) => ({ poolAddress: c.poolAddress, score: c.score })),
         { rsiLength: cfg.rsiLength, rsiOversold: cfg.rsiOversold, rsiOverbought: cfg.rsiOverbought },
         cfg.indicatorPreset as Preset,
-        { interval: cfg.indicatorInterval === "15m" ? "15m" : "5m", limit: cfg.indicatorCandles },
+        { interval: normalizeInterval(cfg.indicatorInterval), limit: cfg.indicatorCandles },
       ).catch(() => new Map<string, IndicatorResult>())
     : new Map<string, IndicatorResult>();
 

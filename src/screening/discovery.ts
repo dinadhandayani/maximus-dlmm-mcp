@@ -38,6 +38,8 @@ interface RawPool {
   base_token_has_high_supply_concentration?: boolean;
   base_token_has_high_single_ownership?: boolean;
   quote_token_has_critical_warnings?: boolean;
+  swap_count?: number;
+  unique_traders?: number;
   token_x?: RawToken;
   token_y?: RawToken;
   pool_price_change_pct?: number;
@@ -73,6 +75,8 @@ function normalize(r: RawPool): ScreenPool {
     poolType: r.pool_type ?? null,
     priceChangePct: Number.isFinite(num(r.pool_price_change_pct)) ? num(r.pool_price_change_pct) : 0,
     priceTrend: r.price_trend ?? null,
+    swapCount: num(r.swap_count),
+    uniqueTraders: num(r.unique_traders),
   };
 }
 

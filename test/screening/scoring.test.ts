@@ -9,7 +9,7 @@ const base: ScreenPool = {
   quoteOrganic: 90, mcap: 500000, holders: 1000, launchpad: null, dev: null,
   createdAt: null, hasCriticalWarnings: false, hasHighSupplyConcentration: false,
   hasHighSingleOwnership: false, quoteHasCriticalWarnings: false, poolType: "dlmm",
-  priceChangePct: 0, priceTrend: null,
+  priceChangePct: 0, priceTrend: null, swapCount: 0, uniqueTraders: 0,
 };
 
 test("scoring formula: feeTvl*1000 + organic*10 + volume/100 + holders/100", () => {

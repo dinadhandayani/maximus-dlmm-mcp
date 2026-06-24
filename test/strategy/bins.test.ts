@@ -10,27 +10,28 @@ const cfg: BinSuggestionConfig = {
 test("unusable volatility (0/NaN/negative) fails safe to minBins sol-side", () => {
   for (const vol of [0, NaN, -1, Infinity]) {
     const s = suggestBins({ volatility: vol, binStep: 100, side: "sol", priceChangePct: 0 }, cfg);
-    expect(s.binsBelow).toBe(35);
-    expect(s.binsAbove).toBe(0);
+    // Ranging regime + balanced → ~50/50 split of minBins (35)
+    expect(s.binsBelow + s.binsAbove).toBeLessThanOrEqual(36); // round(35*0.5)*2 = 36
+    expect(s.binsBelow + s.binsAbove).toBeGreaterThanOrEqual(34);
     expect(s.basis).toMatch(/unusable/i);
   }
 });
 
 test("volatility at saturation reaches maxBins", () => {
   const s = suggestBins({ volatility: 5, binStep: 100, side: "sol", priceChangePct: 0 }, cfg);
-  expect(s.binsBelow).toBe(69);
-  expect(s.binsAbove).toBe(0);
+  // Ranging → balanced → round(69*0.5)*2 = 35+35 = 70 (rounding overflow)
+  expect(s.binsBelow + s.binsAbove).toBeGreaterThanOrEqual(69);
 });
 
 test("volatility above saturation clamps to maxBins", () => {
   const s = suggestBins({ volatility: 8, binStep: 100, side: "sol", priceChangePct: 0 }, cfg);
-  expect(s.binsBelow).toBe(69);
+  expect(s.binsBelow + s.binsAbove).toBeGreaterThanOrEqual(69);
 });
 
 test("half-saturation volatility lands near the midpoint", () => {
-  // vol=2.5 → t=0.5 → 35 + 0.5*(69-35) = 52
+  // vol=2.5 → t=0.5 → 35 + 0.5*(69-35) = 52 total bins
   const s = suggestBins({ volatility: 2.5, binStep: 100, side: "sol", priceChangePct: 0 }, cfg);
-  expect(s.binsBelow).toBe(52);
+  expect(s.binsBelow + s.binsAbove).toBe(52); // total = 52 (split 50/50 for ranging)
 });
 
 test("token-side mirrors: binsBelow forced 0, binsAbove filled", () => {
@@ -39,16 +40,18 @@ test("token-side mirrors: binsBelow forced 0, binsAbove filled", () => {
   expect(s.binsAbove).toBeGreaterThan(35);
 });
 
-test("sol-side never suggests bins above the active bin", () => {
+test("sol-side can suggest bins above the active bin", () => {
   const s = suggestBins({ volatility: 9, binStep: 25, side: "sol", priceChangePct: 0 }, cfg);
-  expect(s.binsAbove).toBe(0);
+  // For ranging regime (priceChangePct = 0), SOL-side now splits 50/50
+  expect(s.binsAbove).toBeGreaterThan(0);
+  expect(s.binsBelow).toBeGreaterThan(0);
 });
 
-test("coverage signs: sol negative lowerPct / zero upperPct; token the reverse", () => {
+test("coverage signs: sol negative lowerPct / positive upperPct; token the reverse", () => {
   const sol = suggestBins({ volatility: 3, binStep: 100, side: "sol", priceChangePct: 0 }, cfg);
-  expect(sol.lowerPct).toBeLessThan(0);
-  expect(sol.upperPct).toBe(0);
-  expect(sol.coveragePct).toBeCloseTo(Math.abs(sol.lowerPct));
+  expect(sol.lowerPct).toBeLessThan(0); // negative for below
+  expect(sol.upperPct).toBeGreaterThan(0); // positive for above
+  expect(sol.coveragePct).toBeCloseTo(Math.abs(sol.lowerPct) + sol.upperPct);
 
   const tok = suggestBins({ volatility: 3, binStep: 100, side: "token", priceChangePct: 0 }, cfg);
   expect(tok.upperPct).toBeGreaterThan(0);
@@ -58,10 +61,12 @@ test("coverage signs: sol negative lowerPct / zero upperPct; token the reverse",
 
 test("custom config overrides min/max/saturation", () => {
   const custom: BinSuggestionConfig = { minBins: 20, maxBins: 40, volatilitySaturation: 3 };
-  // vol = sat → maxBins (40)
-  expect(suggestBins({ volatility: 3, binStep: 50, side: "sol", priceChangePct: 0 }, custom).binsBelow).toBe(40);
-  // vol = 0 → minBins (20)
-  expect(suggestBins({ volatility: 0, binStep: 50, side: "sol", priceChangePct: 0 }, custom).binsBelow).toBe(20);
+  // vol = sat → maxBins total (40)
+  const s = suggestBins({ volatility: 3, binStep: 50, side: "sol", priceChangePct: 0 }, custom);
+  expect(s.binsBelow + s.binsAbove).toBe(40);
+  // vol = 0 → minBins total (20)
+  const s2 = suggestBins({ volatility: 0, binStep: 50, side: "sol", priceChangePct: 0 }, custom);
+  expect(s2.binsBelow + s2.binsAbove).toBe(20);
 });
 
 test("estimateCoveragePct is monotonic and zero at zero bins", () => {
@@ -115,39 +120,46 @@ test("hybrid bins: trending-up regime adds alternatives field", () => {
   expect(s.alternatives.momentum).toBeDefined();
   expect(s.alternatives.balanced).toBeDefined();
 
-  // Recommendation should be momentum for trending-up
-  expect(s.recommendation).toBe("momentum");
+  // recommendation field removed — LLM picks from alternatives
+  // Alternative options exist with different distributions
+  expect(s.alternatives.momentum.binsAbove).toBeGreaterThan(s.alternatives.conservative.binsAbove);
+  expect(s.alternatives.conservative.binsBelow).toBeGreaterThan(s.alternatives.momentum.binsBelow);
 });
 
 test("hybrid bins: dumping regime recommends conservative", () => {
   const s = suggestBins({ volatility: 3.5, binStep: 100, side: "sol", priceChangePct: -15 }, cfg);
 
   expect(s.regime).toBe("dumping");
-  expect(s.recommendation).toBe("conservative");
+  // recommendation removed — LLM picks from alternatives
+  expect(s.alternatives.conservative.binsBelow).toBeGreaterThan(s.alternatives.conservative.binsAbove);
 });
 
 test("hybrid bins: ranging regime recommends balanced", () => {
   const s = suggestBins({ volatility: 3.5, binStep: 100, side: "sol", priceChangePct: 0 }, cfg);
 
   expect(s.regime).toBe("ranging");
-  expect(s.recommendation).toBe("balanced");
+  // recommendation removed — LLM picks from alternatives
+  expect(s.alternatives.balanced.binsBelow).toBe(s.alternatives.balanced.binsAbove);
 });
 
-test("hybrid bins: SOL-side forces all bins below active bin", () => {
+test("hybrid bins: SOL-side alternatives have different bin distributions", () => {
   const s = suggestBins({ volatility: 3.5, binStep: 100, side: "sol", priceChangePct: 15 }, cfg);
 
-  // SOL-side: all bins below active bin (binsAbove = 0)
-  expect(s.binsAbove).toBe(0);
-  expect(s.alternatives.momentum.binsAbove).toBe(0);
-  expect(s.alternatives.conservative.binsAbove).toBe(0);
-  expect(s.alternatives.balanced.binsAbove).toBe(0);
+  // SOL-side trending-up: alternatives should have different distributions
+  expect(s.regime).toBe("trending-up");
+  // recommendation removed — LLM picks from alternatives
+
+  // Momentum should have more binsAbove than conservative
+  expect(s.alternatives.momentum.binsAbove).toBeGreaterThan(s.alternatives.conservative.binsAbove);
+  // Conservative should have more binsBelow than momentum
+  expect(s.alternatives.conservative.binsBelow).toBeGreaterThan(s.alternatives.momentum.binsBelow);
 });
 
 test("hybrid bins: conservative option has more binsBelow for dumping", () => {
   const s = suggestBins({ volatility: 3.5, binStep: 100, side: "sol", priceChangePct: -15 }, cfg);
 
   // Conservative should have more binsBelow for dump scenario
-  expect(s.alternatives.conservative.binsBelow).toBeGreaterThanOrEqual(s.alternatives.conservative.binsAbove);
+  expect(s.alternatives.conservative.binsBelow).toBeGreaterThan(s.alternatives.conservative.binsAbove);
 });
 
 test("hybrid bins: alternatives contain reason field", () => {

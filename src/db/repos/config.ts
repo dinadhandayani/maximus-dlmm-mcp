@@ -48,7 +48,7 @@ export interface RuntimeConfig {
   // ── chart indicators (advisory; see strategy/indicators.ts + screening_context) ──
   indicatorsEnabled: boolean;    // master toggle (opt-in; default false)
   indicatorPreset: string;       // entry preset: supertrend_break | rsi_reversal | bollinger_reversion | rsi_plus_supertrend | supertrend_or_rsi | bb_plus_rsi | fibo_reclaim | fibo_reject
-  indicatorInterval: string;     // candle interval: "5m" | "15m"
+  indicatorInterval: string;     // candle interval: "5m" | "15m" | "1h" | "4h"
   indicatorCandles: number;      // candles to fetch per pool (default 298)
   rsiLength: number;             // RSI period (default 2)
   rsiOversold: number;           // RSI oversold threshold for entry (default 30)

@@ -1,5 +1,5 @@
 import type { ChainContext } from "../chain/context.js";
-import { getCandles } from "./candles.js";
+import { getCandles, type CandleInterval } from "./candles.js";
 import {
   buildSignal,
   evaluatePreset,
@@ -34,7 +34,7 @@ export async function enrichIndicators(
   pools: Array<{ poolAddress: string; score: number }>,
   cfg: IndicatorConfig,
   preset: Preset,
-  opts: { interval?: "5m" | "15m"; limit?: number; topK?: number } = {},
+  opts: { interval?: CandleInterval; limit?: number; topK?: number } = {},
 ): Promise<Map<string, IndicatorResult>> {
   const out = new Map<string, IndicatorResult>();
   const interval = opts.interval ?? "5m";

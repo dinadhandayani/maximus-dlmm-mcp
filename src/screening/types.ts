@@ -25,6 +25,8 @@ export interface ScreenPool {
   poolType: string | null;
   priceChangePct: number;
   priceTrend: string | null;
+  swapCount: number; // trades in the screening timeframe (liveness proxy from Meteora)
+  uniqueTraders: number; // distinct trader wallets in the screening timeframe
 }
 
 export interface Candidate extends ScreenPool {
@@ -44,6 +46,8 @@ export interface ScreeningConfig {
   minBinStep: number;
   maxBinStep: number;
   maxVolatility: number; // Meteora volatility index ceiling (unitless ~0–10); caps hyper-volatile pools that wreck wide ranges
+  minSwaps1h: number; // minimum trade count in the screening timeframe — rejects thin/quiet pools
+  minTraders1h: number; // minimum distinct traders in the screening timeframe — rejects low-participation pools
   blockedLaunchpads: string[];
   minTokenAgeHours: number | null;
   maxTokenAgeHours: number | null;
@@ -66,6 +70,8 @@ export const DEFAULT_SCREENING_CONFIG: ScreeningConfig = {
   minBinStep: 80,
   maxBinStep: 125,
   maxVolatility: 6,
+  minSwaps1h: 60,
+  minTraders1h: 40,
   blockedLaunchpads: [],
   minTokenAgeHours: null,
   maxTokenAgeHours: null,

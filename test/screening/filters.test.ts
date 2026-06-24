@@ -11,7 +11,7 @@ const ok: ScreenPool = {
   quoteOrganic: 90, mcap: 500000, holders: 1000, launchpad: "pump.fun", dev: "DevA",
   createdAt: 1_000_000, hasCriticalWarnings: false, hasHighSupplyConcentration: false,
   hasHighSingleOwnership: false, quoteHasCriticalWarnings: false, poolType: "dlmm",
-  priceChangePct: 0, priceTrend: null,
+  priceChangePct: 0, priceTrend: null, swapCount: 200, uniqueTraders: 100,
 };
 
 const noEx: Exclusions = {
@@ -45,6 +45,12 @@ test("numeric range filters reject out-of-range", () => {
   expect(rejectReason({ ...ok, volatility: cfg.maxVolatility + 1 }, cfg, noEx)).toMatch(/maxVolatility/i);
   expect(rejectReason({ ...ok, baseOrganic: 10 }, cfg, noEx)).toMatch(/organic/i);
   expect(rejectReason({ ...ok, quoteOrganic: 10 }, cfg, noEx)).toMatch(/organic/i);
+});
+
+test("trade activity filters reject thin/quiet pools", () => {
+  expect(rejectReason({ ...ok, swapCount: 5 }, cfg, noEx)).toMatch(/swaps/i);
+  expect(rejectReason({ ...ok, uniqueTraders: 3 }, cfg, noEx)).toMatch(/traders/i);
+  expect(rejectReason({ ...ok, swapCount: 200, uniqueTraders: 100 }, cfg, noEx)).toBeNull();
 });
 
 test("blocked launchpad rejects", () => {

@@ -31,6 +31,10 @@ export function rejectReason(p: ScreenPool, cfg: ScreeningConfig, ex: Exclusions
   if (!Number.isFinite(p.tvl) || p.tvl < cfg.minTvl) return `TVL ${p.tvl} below minTvl ${cfg.minTvl}`;
   if (cfg.maxTvl != null && p.tvl > cfg.maxTvl) return `TVL ${p.tvl} above maxTvl ${cfg.maxTvl}`;
 
+  // Trade activity (liveness) — reject thin/quiet pools even when $ volume clears
+  if (!Number.isFinite(p.swapCount) || p.swapCount < cfg.minSwaps1h) return `swaps ${p.swapCount} below minSwaps1h ${cfg.minSwaps1h}`;
+  if (!Number.isFinite(p.uniqueTraders) || p.uniqueTraders < cfg.minTraders1h) return `traders ${p.uniqueTraders} below minTraders1h ${cfg.minTraders1h}`;
+
   // Bin step
   if (!Number.isFinite(p.binStep) || p.binStep < cfg.minBinStep) return `bin_step ${p.binStep} below minBinStep ${cfg.minBinStep}`;
   if (p.binStep > cfg.maxBinStep) return `bin_step ${p.binStep} above maxBinStep ${cfg.maxBinStep}`;
