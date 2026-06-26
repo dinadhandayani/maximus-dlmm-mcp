@@ -39,7 +39,7 @@ export function suggestSizing(walletSol: number, cfg: SizingConfig): SizingSugge
 
 /** The hard size guardrail deploy_position enforces. First failing check wins. */
 export function sizingGuard(amountSol: number, mcap: number, walletSol: number, cfg: SizingConfig): GuardResult {
-  if (!(amountSol > 0)) return { ok: false, reason: "amount must be positive" };
+  if (amountSol <= 0 || !Number.isFinite(amountSol)) return { ok: false, reason: "amount must be positive and finite" };
   if (!Number.isFinite(mcap)) return { ok: false, reason: "mcap must be finite" };
   if (amountSol > walletSol) return { ok: false, reason: "exceeds wallet balance" };
   if (amountSol > walletSol * cfg.maxWalletFraction)

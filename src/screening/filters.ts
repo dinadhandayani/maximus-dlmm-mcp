@@ -23,7 +23,7 @@ export function rejectReason(p: ScreenPool, cfg: ScreeningConfig, ex: Exclusions
 
   // Market cap
   if (!Number.isFinite(p.mcap) || p.mcap < cfg.minMcap) return `mcap ${p.mcap} below minMcap ${cfg.minMcap}`;
-  if (p.mcap > cfg.maxMcap) return `mcap ${p.mcap} above maxMcap ${cfg.maxMcap}`;
+  if (!Number.isFinite(p.mcap) || p.mcap > cfg.maxMcap) return `mcap ${p.mcap} above maxMcap ${cfg.maxMcap}`;
 
   // Holders / volume / TVL
   if (!Number.isFinite(p.holders) || p.holders < cfg.minHolders) return `holders ${p.holders} below minHolders ${cfg.minHolders}`;

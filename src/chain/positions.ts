@@ -30,9 +30,11 @@ export async function getOnChainPositions(
     const decY = info.tokenY.mint.decimals ?? 9;
     const baseMint = info.tokenX.mint.address.toString();
     const activeBin = info.lbPair.activeId;
-    const priceInSol = opts.priceResolver
-      ? await opts.priceResolver(poolAddress, activeBin)
-      : 0;
+    let priceInSol = 0;
+    if (opts.priceResolver) {
+      const resolved = await opts.priceResolver(poolAddress, activeBin);
+      priceInSol = Number.isFinite(resolved) ? resolved : 0;
+    }
     for (const p of info.lbPairPositionsData) {
       const d = p.positionData;
       const baseAmount = toNum(d.totalXAmount) / 10 ** decX;

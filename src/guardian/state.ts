@@ -63,7 +63,7 @@ export function derivePositionState(
     // basis is what we recorded at deploy; fold claimed fees so a mid-life claim
     // does not fabricate a loss.
     const cost = position.deploy_amount_sol;
-    pnlPct = cost > 0 ? ((onChain.currentValueSol + feeValueSol + position.claimed_fees_sol - cost) / cost) * 100 : 0;
+    pnlPct = Number.isFinite(cost) && cost > 0 ? ((onChain.currentValueSol + feeValueSol + position.claimed_fees_sol - cost) / cost) * 100 : 0;
   }
   const peakPnlPct = Math.max(position.peak_pnl_pct, pnlPct);
   const minutesOutOfRange = minutesOutOfRangeFromSnapshots(onChain.inRange, snapshotsNewestFirst, now);
