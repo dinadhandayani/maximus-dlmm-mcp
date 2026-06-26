@@ -3,6 +3,7 @@ export interface ScreenPool {
   poolAddress: string;
   name: string;
   tvl: number;
+  activeTvl: number;
   volume: number;
   feeActiveTvlRatio: number;
   volatility: number;
@@ -30,13 +31,15 @@ export interface ScreenPool {
 }
 
 export interface Candidate extends ScreenPool {
-  score: number;
+  pvpRisk?: "none" | "high";
+  pvpRivalMint?: string;
 }
 
 export interface ScreeningConfig {
   minFeeActiveTvlRatio: number;
   minTvl: number;
   maxTvl: number | null;
+  minActiveTvl: number;
   minVolume: number;
   minOrganic: number;
   minQuoteOrganic: number;
@@ -61,6 +64,7 @@ export const DEFAULT_SCREENING_CONFIG: ScreeningConfig = {
   minFeeActiveTvlRatio: 0.05,
   minTvl: 10_000,
   maxTvl: 150_000,
+  minActiveTvl: 5_000,
   minVolume: 500,
   minOrganic: 60,
   minQuoteOrganic: 60,

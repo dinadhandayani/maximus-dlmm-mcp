@@ -27,22 +27,22 @@ test("returns null when pool not found or http error", async () => {
 });
 
 test("getPoolMetrics24h prefers the API's direct daily `fee` field", async () => {
-  const fetchImpl = vi.fn(async () => jsonResponse({ data: [{ pool_address: "PoolA", tvl: 30_000, volume: 80_000, fee_active_tvl_ratio: 3.0, fee: 900 }] })) as unknown as typeof fetch;
+  const fetchImpl = vi.fn(async () => jsonResponse({ data: [{ pool_address: "PoolA", tvl: 30_000, volume: 80_000, fee_active_tvl_ratio: 3.0, fee: 900, volatility: 0.5 }] })) as unknown as typeof fetch;
   const ctx = makeTestContext({ fetchImpl });
   const out = await getPoolMetrics24h(ctx, "PoolA");
-  expect(out).toEqual({ vol24hUsd: 80_000, tvlUsd: 30_000, feePerDayUsd: 900 });
+  expect(out).toEqual({ vol24hUsd: 80_000, tvlUsd: 30_000, feePerDayUsd: 900, volatility: 0.5 });
 });
 
 test("getPoolMetrics24h derives feePerDay = ratio/100*tvl when `fee` absent (ratio is a PERCENT)", async () => {
-  const fetchImpl = vi.fn(async () => jsonResponse({ data: [{ pool_address: "PoolA", tvl: 30_000, volume: 80_000, fee_active_tvl_ratio: 2.0 }] })) as unknown as typeof fetch;
+  const fetchImpl = vi.fn(async () => jsonResponse({ data: [{ pool_address: "PoolA", tvl: 30_000, volume: 80_000, fee_active_tvl_ratio: 2.0, volatility: 0.5 }] })) as unknown as typeof fetch;
   const ctx = makeTestContext({ fetchImpl });
   const out = await getPoolMetrics24h(ctx, "PoolA");
-  expect(out).toEqual({ vol24hUsd: 80_000, tvlUsd: 30_000, feePerDayUsd: 600 }); // 2.0% of 30k
+  expect(out).toEqual({ vol24hUsd: 80_000, tvlUsd: 30_000, feePerDayUsd: 600, volatility: 0.5 }); // 2.0% of 30k
 });
 
 test("getPoolMetrics24h falls back to active_tvl and returns null on missing fields", async () => {
-  const alt = makeTestContext({ fetchImpl: (vi.fn(async () => jsonResponse({ data: [{ active_tvl: 12_000, volume: 5_000, fee_active_tvl_ratio: 10 }] })) as unknown as typeof fetch) });
-  expect(await getPoolMetrics24h(alt, "PoolA")).toEqual({ vol24hUsd: 5_000, tvlUsd: 12_000, feePerDayUsd: 1_200 }); // 10% of 12k
+  const alt = makeTestContext({ fetchImpl: (vi.fn(async () => jsonResponse({ data: [{ active_tvl: 12_000, volume: 5_000, fee_active_tvl_ratio: 10, volatility: 0.5 }] })) as unknown as typeof fetch) });
+  expect(await getPoolMetrics24h(alt, "PoolA")).toEqual({ vol24hUsd: 5_000, tvlUsd: 12_000, feePerDayUsd: 1_200, volatility: 0.5 }); // 10% of 12k
   const bad = makeTestContext({ fetchImpl: (vi.fn(async () => jsonResponse({ data: [{ tvl: 30_000, volume: 80_000 }] })) as unknown as typeof fetch) });
   expect(await getPoolMetrics24h(bad, "PoolB")).toBeNull();
 });

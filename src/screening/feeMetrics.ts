@@ -86,6 +86,7 @@ export interface PoolMetrics24h {
    *  API's direct `fee` field when present; otherwise derived as
    *  fee_active_tvl_ratio/100 × TVL (the ratio is a PERCENT, 3.02 = 3.02%/day). */
   feePerDayUsd: number;
+  volatility: number;
 }
 
 /**
@@ -104,8 +105,9 @@ export async function getPoolMetrics24h(ctx: ChainContext, poolAddress: string):
   // Prefer the API's direct `fee` (USD/day) when present — no unit conversion.
   const ratio = typeof row.fee_active_tvl_ratio === "number" ? row.fee_active_tvl_ratio : NaN;
   const feePerDayUsd = typeof row.fee === "number" ? row.fee : (ratio / 100) * tvlUsd;
-  if (!Number.isFinite(tvlUsd) || !Number.isFinite(vol24hUsd) || !Number.isFinite(feePerDayUsd)) return null;
-  return { vol24hUsd, tvlUsd, feePerDayUsd };
+  const volatility = typeof row.volatility === "number" ? row.volatility : NaN;
+  if (!Number.isFinite(tvlUsd) || !Number.isFinite(vol24hUsd) || !Number.isFinite(feePerDayUsd) || !Number.isFinite(volatility)) return null;
+  return { vol24hUsd, tvlUsd, feePerDayUsd, volatility };
 }
 
 /**

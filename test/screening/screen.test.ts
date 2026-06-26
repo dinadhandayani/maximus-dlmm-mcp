@@ -4,7 +4,7 @@ import { openDb } from "../../src/db/open.js";
 import { insertPosition } from "../../src/db/repos/positions.js";
 import { setCooldown } from "../../src/db/repos/cooldowns.js";
 import { blacklistAdd, blocklistAdd } from "../../src/db/repos/lists.js";
-import { screenPools } from "../../src/screening/screen.js";
+import { fetchEligiblePools } from "../../src/screening/screen.js";
 import { makeTestContext } from "../helpers/chain.js";
 
 function jsonResponse(body: unknown): Response {
@@ -28,11 +28,11 @@ beforeEach(() => {
 });
 
 test("returns ranked candidates, excludes nothing when DB empty", async () => {
-  const fetchImpl = vi.fn(async () => jsonResponse({ data: [raw(), raw({ pool_address: "PoolB", fee_active_tvl_ratio: 0.2, token_x: { address: "MintY", symbol: "Y", market_cap: 500000, organic_score: 80, dev: "DevB" } })] })) as unknown as typeof fetch;
+  const fetchImpl = vi.fn(async () => jsonResponse({ data: [raw(), raw({ pool_address: "PoolB", volume: 30000, fee_active_tvl_ratio: 0.2, token_x: { address: "MintY", symbol: "Y", market_cap: 500000, organic_score: 80, dev: "DevB" } })] })) as unknown as typeof fetch;
   const ctx = makeTestContext({ fetchImpl });
-  const out = await screenPools(ctx, db, { now: 1000 });
+  const out = await fetchEligiblePools(ctx, db, { now: 1000 });
   expect(out.candidates.map((c) => c.poolAddress)).toEqual(["PoolB", "PoolA"]);
-  expect(out.candidates[0].score).toBeGreaterThan(out.candidates[1].score);
+  expect(out.candidates[0].volume).toBeGreaterThan(out.candidates[1].volume);
 });
 
 test("excludes occupied pools, occupied mints, cooldowns, blacklist, blocklist", async () => {
@@ -40,22 +40,22 @@ test("excludes occupied pools, occupied mints, cooldowns, blacklist, blocklist",
   const ctx = makeTestContext({ fetchImpl });
 
   insertPosition(db, { id: "pos1", pool: "PoolA", base_mint: "Other", quote_mint: "So111", strategy: "spot", bin_lower: 0, bin_upper: 1, deploy_amount_sol: 1, deploy_params: {}, deployed_at: 1 });
-  let out = await screenPools(ctx, db, { now: 1000 });
+  let out = await fetchEligiblePools(ctx, db, { now: 1000 });
   expect(out.candidates).toHaveLength(0);
 
   db = openDb(":memory:");
   setCooldown(db, "MintX", 5000, "x");
-  out = await screenPools(ctx, db, { now: 1000 });
+  out = await fetchEligiblePools(ctx, db, { now: 1000 });
   expect(out.candidates).toHaveLength(0);
 
   db = openDb(":memory:");
   blacklistAdd(db, "MintX", "rug", 1);
-  out = await screenPools(ctx, db, { now: 1000 });
+  out = await fetchEligiblePools(ctx, db, { now: 1000 });
   expect(out.candidates).toHaveLength(0);
 
   db = openDb(":memory:");
   blocklistAdd(db, "DevA", "bad", 1);
-  out = await screenPools(ctx, db, { now: 1000 });
+  out = await fetchEligiblePools(ctx, db, { now: 1000 });
   expect(out.candidates).toHaveLength(0);
 });
 
@@ -63,6 +63,6 @@ test("respects limit", async () => {
   const data = Array.from({ length: 5 }, (_, i) => raw({ pool_address: `P${i}`, token_x: { address: `M${i}`, symbol: "X", market_cap: 500000, organic_score: 80, dev: `D${i}` } }));
   const fetchImpl = vi.fn(async () => jsonResponse({ data })) as unknown as typeof fetch;
   const ctx = makeTestContext({ fetchImpl });
-  const out = await screenPools(ctx, db, { now: 1000, limit: 2 });
+  const out = await fetchEligiblePools(ctx, db, { now: 1000, limit: 2 });
   expect(out.candidates).toHaveLength(2);
 });

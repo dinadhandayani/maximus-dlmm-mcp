@@ -6,7 +6,7 @@ import { isBlacklisted, isBlocklisted } from "../db/repos/lists.js";
 import { listWatch } from "../db/repos/watchlist.js";
 import { discoverPools } from "./discovery.js";
 import { rejectReason } from "./filters.js";
-import { scoreCandidate } from "./scoring.js";
+import { enrichPvpRisk } from "./pvp.js";
 import {
   DEFAULT_SCREENING_CONFIG,
   type Candidate,
@@ -28,10 +28,10 @@ export interface ScreenResult {
 
 /**
  * Discover pools, exclude anything we hold / on cooldown / blacklisted / blocklisted,
- * apply hard filters, score survivors, and return the top `limit` ranked candidates.
- * This is what the MCP `screen_pools` tool calls.
+ * apply hard filters, and return the top `limit` candidates sorted by volume.
+ * This is what the MCP `fetch_eligible_pools` tool calls.
  */
-export async function screenPools(
+export async function fetchEligiblePools(
   ctx: ChainContext,
   db: Database,
   opts: ScreenOptions = {},
@@ -60,8 +60,29 @@ export async function screenPools(
       rejected += 1;
       continue;
     }
-    candidates.push({ ...p, score: scoreCandidate(p) });
+    candidates.push({ ...p });
   }
-  candidates.sort((a, b) => b.score - a.score);
-  return { candidates: candidates.slice(0, limit), screened: pools.length, rejected };
+  candidates.sort((a, b) => b.volume - a.volume);
+  const finalists = candidates.slice(0, limit);
+
+  // Enrich PVP Risk on finalists
+  const pvpInput = finalists.map((c) => ({
+    poolAddress: c.poolAddress,
+    baseSymbol: c.baseSymbol,
+    baseMint: c.baseMint,
+    score: c.volume, // volume as proxy for score
+  }));
+  const pvpMap = await enrichPvpRisk(ctx, pvpInput, limit);
+
+  for (const c of finalists) {
+    const risk = pvpMap.get(c.poolAddress);
+    if (risk) {
+      c.pvpRisk = risk.risk;
+      if (risk.rival) c.pvpRivalMint = risk.rival.mint;
+    } else {
+      c.pvpRisk = "none";
+    }
+  }
+
+  return { candidates: finalists, screened: pools.length, rejected };
 }

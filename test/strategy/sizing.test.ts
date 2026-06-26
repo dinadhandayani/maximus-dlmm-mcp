@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { suggestSizing, sizingGuard, type SizingConfig } from "../../src/strategy/sizing.js";
+import { sizingGuard, type SizingConfig } from "../../src/strategy/sizing.js";
 
 const cfg: SizingConfig = {
   sizingMode: "flat",
@@ -13,18 +13,6 @@ const cfg: SizingConfig = {
   maxPositionSol: 100,
 };
 
-test("suggestSizing flat returns baseSizeSol; stages from wallet thresholds", () => {
-  expect(suggestSizing(5, cfg)).toMatchObject({ stage: 1, perPositionSol: 1, mode: "flat" });
-  expect(suggestSizing(10, cfg).stage).toBe(2);
-  expect(suggestSizing(100, cfg).stage).toBe(3);
-});
-
-test("suggestSizing compound = walletSol * compoundFraction, clamped to maxWalletFraction", () => {
-  const c = { ...cfg, sizingMode: "compound" as const };
-  expect(suggestSizing(50, c).perPositionSol).toBeCloseTo(5);
-  const greedy = { ...c, compoundFraction: 0.9 };
-  expect(suggestSizing(50, greedy).perPositionSol).toBeCloseTo(25);
-});
 
 test("sizingGuard happy path", () => {
   expect(sizingGuard(5, 5_000_000, 100, cfg)).toEqual({ ok: true });

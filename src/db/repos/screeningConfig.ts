@@ -55,12 +55,14 @@ export function validateScreeningValue(key: string, value: unknown): ValidationR
   }
   if (NULLABLE_KEYS.has(k)) {
     if (value === null) return { ok: true, value: null as ScreeningConfigValue };
+    if (typeof value === "string" && value.trim() !== "") value = Number(value);
     if (typeof value !== "number" || !Number.isFinite(value)) {
       return { ok: false, error: `${key} must be a finite number or null` };
     }
     return { ok: true, value: value as ScreeningConfigValue };
   }
   // remaining keys are plain finite numbers
+  if (typeof value === "string" && value.trim() !== "") value = Number(value);
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return { ok: false, error: `${key} must be a finite number` };
   }

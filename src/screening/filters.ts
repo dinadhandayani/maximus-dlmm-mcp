@@ -28,8 +28,9 @@ export function rejectReason(p: ScreenPool, cfg: ScreeningConfig, ex: Exclusions
   // Holders / volume / TVL
   if (!Number.isFinite(p.holders) || p.holders < cfg.minHolders) return `holders ${p.holders} below minHolders ${cfg.minHolders}`;
   if (!Number.isFinite(p.volume) || p.volume < cfg.minVolume) return `volume ${p.volume} below minVolume ${cfg.minVolume}`;
-  if (!Number.isFinite(p.tvl) || p.tvl < cfg.minTvl) return `TVL ${p.tvl} below minTvl ${cfg.minTvl}`;
-  if (cfg.maxTvl != null && p.tvl > cfg.maxTvl) return `TVL ${p.tvl} above maxTvl ${cfg.maxTvl}`;
+  if (!Number.isFinite(p.tvl) || p.tvl < cfg.minTvl) return `Total TVL ${p.tvl} below minTvl ${cfg.minTvl}`;
+  if (!Number.isFinite(p.activeTvl) || p.activeTvl < cfg.minActiveTvl) return `Active TVL ${p.activeTvl} below minActiveTvl ${cfg.minActiveTvl}`;
+  if (cfg.maxTvl != null && p.tvl > cfg.maxTvl) return `Total TVL ${p.tvl} above maxTvl ${cfg.maxTvl}`;
 
   // Trade activity (liveness) — reject thin/quiet pools even when $ volume clears
   if (!Number.isFinite(p.swapCount) || p.swapCount < cfg.minSwaps1h) return `swaps ${p.swapCount} below minSwaps1h ${cfg.minSwaps1h}`;

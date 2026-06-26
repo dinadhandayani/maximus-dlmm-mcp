@@ -13,8 +13,7 @@ import { computeBinRange } from "../chain/range.js";
 import { closePosition } from "../chain/close.js";
 import { claimFees } from "../chain/claim.js";
 import { swapToken } from "../chain/swap.js";
-import { screenPools } from "../screening/screen.js";
-import { buildScreeningContext } from "../screening/context.js";
+import { fetchEligiblePools } from "../screening/screen.js";
 import { getTokenInfo, getTokenNarrative } from "../screening/token.js";
 import { listOpenPositions, getPosition, insertPosition, closePosition as dbClosePosition, incrementClaimedFees } from "../db/repos/positions.js";
 import { recordDeploy } from "../db/repos/poolMemory.js";
@@ -24,11 +23,10 @@ import { getScreeningConfig, setScreeningConfig, validateScreeningValue } from "
 import type { ScreeningConfig } from "../screening/types.js";
 import { blacklistAdd, blacklistRemove, blocklistAdd, blocklistRemove } from "../db/repos/lists.js";
 import { watchAdd, watchRemove, listWatch, getWatch, touchWatch } from "../db/repos/watchlist.js";
-import { evalWatchTrigger } from "../strategy/watchTrigger.js";
 import { getPoolMetrics24h, getPoolVolume, poolMetricsLogFragment } from "../screening/feeMetrics.js";
-import { suggestSizing, sizingGuard } from "../strategy/sizing.js";
-import { entryGate } from "../strategy/entry.js";
+import { sizingGuard } from "../strategy/sizing.js";
 import { upsertJournal, recentJournals } from "../db/repos/journals.js";
+import { evaluateTokenSecurity, evaluateSmartMoney } from "../screening/gmgn.js";
 
 export interface ToolContext {
   ctx: ChainContext;
@@ -61,17 +59,11 @@ async function paperDeployPrice(ctx: ToolContext["ctx"], pool: string): Promise<
 export function buildTools(): Record<string, ToolDef> {
   return {
     // ── Read / research ──
-    screen_pools: {
+    fetch_eligible_pools: {
       description:
-        "Ranked discovery for immediate deploy decisions: discover Meteora pools, exclude held/cooldown/blacklisted, apply the operator's DB-stored hard filters, score survivors, return the top-N by score. Use when you want a shortlist of the best deploy candidates right now, governed by the operator's configured thresholds (see get_screening_config). Does NOT enrich with safety/narrative — use the gmgn-token skill (GMGN smart-money/rug-risk) and get_token_narrative (ChainInsight) on a finalist once you've picked one.",
+        "Fetch raw, eligible pool candidates for deployment. This returns an unfiltered list (beyond safety/hard filters) sorted only by volume. YOU MUST ANALYZE THESE CAREFULLY. Do not just blindly pick the first one. Evaluate fee/TVL, volume, organic score, and holders to pick the best strategic entry. Use gmgn-token and get_token_narrative on finalists.",
       inputSchema: { limit: z.number().int().positive().max(50).optional() },
-      handler: (t, a) => screenPools(t.ctx, t.db, { limit: a.limit as number | undefined, config: getScreeningConfig(t.db) }),
-    },
-    screening_context: {
-      description:
-        "Cron prefetch bundle: wallet free SOL, sizing + caps, active entry/guardian gate thresholds, and a compact ranked pool shortlist (the same screen_pools result, verbose priceTrend/score dropped) with a per-pool volatility-scaled bin suggestion. One call replaces the get_wallet_balance + get_sizing + get_config + screen_pools round-trip. Intended for the screening cron lane; for ad-hoc pool-only discovery without the wallet/sizing payload, use screen_pools instead.",
-      inputSchema: { limit: z.number().int().positive().max(50).optional() },
-      handler: (t, a) => buildScreeningContext(t.ctx, t.db, { limit: a.limit as number | undefined }),
+      handler: (t, a) => fetchEligiblePools(t.ctx, t.db, { limit: a.limit as number | undefined, config: getScreeningConfig(t.db) }),
     },
     list_positions: {
       description: "List open positions with current on-chain value and PnL%.",
@@ -132,96 +124,61 @@ export function buildTools(): Record<string, ToolDef> {
       inputSchema: {},
       handler: async (t) => getConfig(t.db),
     },
-    get_sizing: {
-      description: "Suggested capital stage + per-position SOL size for the wallet and configured sizing mode.",
-      inputSchema: {},
-      handler: async (t) => {
-        const cfg = getConfig(t.db);
-        let walletSol = 0;
-        try {
-          walletSol = (await getWalletBalances(t.ctx)).solBalance;
-        } catch {
-          walletSol = 0;
-        }
-        const suggestion = suggestSizing(walletSol, cfg);
-        return {
-          ...suggestion,
-          caps: {
-            maxWalletFraction: cfg.maxWalletFraction,
-            lowMcapThreshold: cfg.lowMcapThreshold,
-            lowMcapMaxSol: cfg.lowMcapMaxSol,
-            maxPositionSol: cfg.maxPositionSol,
-          },
-        };
-      },
+
+    evaluate_token_security: {
+      description: "Evaluate a token's security using GMGN (honeypot, rug ratio, bot holders, etc). REPLACES manual gmgn-cli bash calls.",
+      inputSchema: { mint: z.string() },
+      handler: async (t, a) => evaluateTokenSecurity(a.mint as string),
+    },
+    evaluate_smart_money: {
+      description: "Evaluate smart money conviction for a token using GMGN.",
+      inputSchema: { mint: z.string() },
+      handler: async (t, a) => evaluateSmartMoney(a.mint as string),
     },
 
-    check_pool: {
+    get_pool_metrics: {
       description:
-        "Evaluate ANY pool for entry (no watchlist required). The volume trigger uses the configured short window (default 1h) via a live fetch. The economics gate uses 24h metrics from the same live fetch. Pass positionSol or positionUsd to run the full entry economics gate. deployReady = triggered AND entry.ok. Fail-safe: live fetch failure or bad data → not triggered / not deploy-ready. Use for screening new pools; use check_watch for watchlist monitoring.",
+        "Fetch live 24h and 1h metrics for any pool. Returns 24h volume, 24h fees, TVL, and current 1h volume. YOU MUST use this to verify if a pool's volume and fee yields are sufficient before entering. Compare 1h volume against your watchlist triggers manually.",
       inputSchema: {
         pool: z.string(),
-        positionSol: z.number().optional(),
-        positionUsd: z.number().optional(),
       },
       handler: async (t, a) => {
         const pool = a.pool as string;
         const cfg = getConfig(t.db);
 
-        // Economics (24h) for the entry gate: always live fetch.
         const live = await getPoolMetrics24h(t.ctx, pool);
-        let vol24hUsd: number | null;
-        let feePerDayUsd: number | undefined;
-        let poolTvlUsd: number | undefined;
-        if (live) {
-          vol24hUsd = live.vol24hUsd;
-          feePerDayUsd = live.feePerDayUsd;
-          poolTvlUsd = live.tvlUsd;
-        } else {
-          vol24hUsd = null;
-        }
-
-        // Trigger volume over the configured SHORT window: live fetch.
         const curTriggerVolUsd = await getPoolVolume(t.ctx, pool, cfg.triggerTimeframe);
-        const trigger =
-          curTriggerVolUsd === null
-            ? { triggered: false, reason: "live trigger volume unavailable" }
-            : evalWatchTrigger(curTriggerVolUsd, cfg.minEntryVol1hUsd);
 
-        // Resolve the position size in USD for the economics gate.
-        let positionUsd = a.positionUsd as number | undefined;
-        const positionSol = a.positionSol as number | undefined;
-        let solPriceUsd: number | undefined;
-        if (positionUsd === undefined && positionSol !== undefined) {
-          const tokens = await getTokenInfo(t.ctx, SOL_MINT);
-          const p = tokens && tokens.length > 0 ? tokens[0].price : undefined;
-          if (typeof p === "number" && Number.isFinite(p) && p > 0) {
-            solPriceUsd = p;
-            positionUsd = positionSol * p;
-          }
+        let recommendedBaseBins = null;
+        if (live && live.volatility > 0) {
+            const tVol = Math.min(1, live.volatility / cfg.volatilitySaturation);
+            const span = Math.round(cfg.minBins + tVol * (cfg.maxBins - cfg.minBins));
+            recommendedBaseBins = Math.max(cfg.minBins, Math.min(cfg.maxBins, span));
         }
-        const canEntry =
-          vol24hUsd !== null && positionUsd !== undefined && feePerDayUsd !== undefined && poolTvlUsd !== undefined;
-        const entry = canEntry
-          ? entryGate(
-              { vol24hUsd: vol24hUsd as number, feePerDayUsd: feePerDayUsd as number, poolTvlUsd: poolTvlUsd as number, positionUsd: positionUsd as number },
-              { minEntryVol24hUsd: cfg.minEntryVol24hUsd, minEntryDailyYieldPct: cfg.minEntryDailyYieldPct },
-            )
-          : null;
+
+        const yieldPct = live && live.tvlUsd > 0 ? (live.feePerDayUsd / live.tvlUsd) * 100 : 0;
+        const triggerPassed = curTriggerVolUsd !== null && curTriggerVolUsd >= cfg.minEntryVol1hUsd;
+        const vol24hPassed = live ? live.vol24hUsd >= cfg.minEntryVol24hUsd : false;
+        const yieldPassed = yieldPct >= cfg.minEntryDailyYieldPct;
+        
+        // Either 24h checks pass, OR (for fresh pools) 1h trigger + yield passes
+        const isEconomicsReady = (vol24hPassed && yieldPassed) || (triggerPassed && yieldPassed);
 
         return {
           pool,
           source: "live",
-          vol24hUsd,
+          vol24hUsd: live ? live.vol24hUsd : null,
+          feePerDayUsd: live ? live.feePerDayUsd : null,
+          poolTvlUsd: live ? live.tvlUsd : null,
+          yieldPct,
+          isEconomicsReady,
+          triggerPassed,
+          vol24hPassed,
+          yieldPassed,
+          volatility: live ? live.volatility : null,
+          recommendedBaseBins,
           triggerTimeframe: cfg.triggerTimeframe,
           curTriggerVolUsd: curTriggerVolUsd ?? null,
-          triggered: trigger.triggered,
-          reason: trigger.reason,
-          triggerVolUsd: cfg.minEntryVol1hUsd,
-          positionUsd: positionUsd ?? null,
-          solPriceUsd: solPriceUsd ?? null,
-          entry,
-          deployReady: trigger.triggered && entry !== null && entry.ok,
         };
       },
     },
@@ -269,97 +226,7 @@ export function buildTools(): Record<string, ToolDef> {
       inputSchema: {},
       handler: async (t) => listWatch(t.db),
     },
-    check_watch: {
-      description:
-        "Evaluate a watchlisted pool for re-entry. The volume trigger uses the configured short window (default 1h) via a self-fetch — pass triggerVolUsd to override the live trigger fetch. The economics gate uses 24h metrics — pass vol24hUsd (and optionally feePerDayUsd/poolTvlUsd) to override the 24h fetch. Pass positionUsd (or positionSol) to run the full entry economics gate. deployReady = triggered AND entry.ok. Fail-safe: live fetch failure or bad data → not triggered / not deploy-ready. Updates last-checked timestamp.",
-      inputSchema: {
-        pool: z.string(),
-        positionSol: z.number().optional(),
-        positionUsd: z.number().optional(),
-        triggerVolUsd: z.number().optional(),
-        vol24hUsd: z.number().optional(),
-        feePerDayUsd: z.number().optional(),
-        poolTvlUsd: z.number().optional(),
-      },
-      handler: async (t, a) => {
-        const pool = a.pool as string;
-        const item = getWatch(t.db, pool);
-        if (!item) return { success: false, error: `not on watchlist: ${pool}` };
-        const cfg = getConfig(t.db);
-        touchWatch(t.db, pool, Date.now());
 
-        // Economics (24h) for the entry gate: manual override or live fetch.
-        const econManual = a.vol24hUsd !== undefined;
-        let vol24hUsd: number | null;
-        let feePerDayUsd: number | undefined;
-        let poolTvlUsd: number | undefined;
-        let source: "manual" | "live";
-        if (econManual) {
-          vol24hUsd = a.vol24hUsd as number;
-          feePerDayUsd = a.feePerDayUsd as number | undefined;
-          poolTvlUsd = a.poolTvlUsd as number | undefined;
-          source = "manual";
-        } else {
-          const live = await getPoolMetrics24h(t.ctx, pool);
-          if (live) {
-            vol24hUsd = live.vol24hUsd;
-            feePerDayUsd = live.feePerDayUsd;
-            poolTvlUsd = live.tvlUsd;
-          } else {
-            vol24hUsd = null;
-          }
-          source = "live";
-        }
-
-        // Trigger volume over the configured SHORT window: manual override or live fetch.
-        const curTriggerVolUsd =
-          a.triggerVolUsd !== undefined
-            ? (a.triggerVolUsd as number)
-            : await getPoolVolume(t.ctx, pool, cfg.triggerTimeframe);
-        const trigger =
-          a.triggerVolUsd === undefined && curTriggerVolUsd === null
-            ? { triggered: false, reason: "live trigger volume unavailable" }
-            : evalWatchTrigger(curTriggerVolUsd ?? NaN, item.trigger_vol_usd);
-
-        // Resolve the position size in USD for the economics gate.
-        let positionUsd = a.positionUsd as number | undefined;
-        const positionSol = a.positionSol as number | undefined;
-        let solPriceUsd: number | undefined;
-        if (positionUsd === undefined && positionSol !== undefined) {
-          const tokens = await getTokenInfo(t.ctx, SOL_MINT);
-          const p = tokens && tokens.length > 0 ? tokens[0].price : undefined;
-          if (typeof p === "number" && Number.isFinite(p) && p > 0) {
-            solPriceUsd = p;
-            positionUsd = positionSol * p;
-          }
-        }
-        const canEntry =
-          vol24hUsd !== null && positionUsd !== undefined && feePerDayUsd !== undefined && poolTvlUsd !== undefined;
-        const entry = canEntry
-          ? entryGate(
-              { vol24hUsd: vol24hUsd as number, feePerDayUsd: feePerDayUsd as number, poolTvlUsd: poolTvlUsd as number, positionUsd: positionUsd as number },
-              { minEntryVol24hUsd: cfg.minEntryVol24hUsd, minEntryDailyYieldPct: cfg.minEntryDailyYieldPct },
-            )
-          : null;
-
-        return {
-          pool,
-          token: item.token,
-          source,
-          vol24hUsd,
-          triggerTimeframe: cfg.triggerTimeframe,
-          curTriggerVolUsd: curTriggerVolUsd ?? null,
-          triggered: trigger.triggered,
-          reason: trigger.reason,
-          triggerVolUsd: item.trigger_vol_usd,
-          reasonBlocked: item.reason,
-          positionUsd: positionUsd ?? null,
-          solPriceUsd: solPriceUsd ?? null,
-          entry,
-          deployReady: trigger.triggered && entry !== null && entry.ok,
-        };
-      },
-    },
 
     // ── Config / state ──
     update_config: {

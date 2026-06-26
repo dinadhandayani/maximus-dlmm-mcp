@@ -50,11 +50,13 @@ function normalize(r: RawPool): ScreenPool {
   const x = r.token_x ?? {};
   const y = r.token_y ?? {};
   const tvlRaw = r.tvl ?? r.active_tvl;
+  const activeTvlRaw = r.active_tvl ?? r.tvl;
   const priceChangeRaw = r.pool_price_change_pct;
   return {
     poolAddress: r.pool_address ?? r.address ?? "",
     name: r.name ?? "",
     tvl: tvlRaw != null ? num(tvlRaw) : NaN,
+    activeTvl: activeTvlRaw != null ? num(activeTvlRaw) : NaN,
     volume: r.volume != null ? num(r.volume) : NaN,
     feeActiveTvlRatio: r.fee_active_tvl_ratio != null ? num(r.fee_active_tvl_ratio) : NaN,
     volatility: r.volatility != null ? num(r.volatility) : NaN,
