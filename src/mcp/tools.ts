@@ -50,7 +50,8 @@ const STRATEGY = z.enum(["spot", "curve", "bid_ask"]);
 async function paperDeployPrice(ctx: ToolContext["ctx"], pool: string): Promise<number> {
   try {
     return (await getActiveBin(ctx, pool)).price;
-  } catch {
+  } catch (e) {
+    console.error(`[paperDeployPrice] Failed to get active bin for ${pool}:`, e);
     return 0;
   }
 }
@@ -192,7 +193,8 @@ export function buildTools(): Record<string, ToolDef> {
         const positionSol = a.positionSol as number | undefined;
         let solPriceUsd: number | undefined;
         if (positionUsd === undefined && positionSol !== undefined) {
-          const p = (await getTokenInfo(t.ctx, SOL_MINT))[0]?.price;
+          const tokens = await getTokenInfo(t.ctx, SOL_MINT);
+          const p = tokens && tokens.length > 0 ? tokens[0].price : undefined;
           if (typeof p === "number" && Number.isFinite(p) && p > 0) {
             solPriceUsd = p;
             positionUsd = positionSol * p;
@@ -324,7 +326,8 @@ export function buildTools(): Record<string, ToolDef> {
         const positionSol = a.positionSol as number | undefined;
         let solPriceUsd: number | undefined;
         if (positionUsd === undefined && positionSol !== undefined) {
-          const p = (await getTokenInfo(t.ctx, SOL_MINT))[0]?.price;
+          const tokens = await getTokenInfo(t.ctx, SOL_MINT);
+          const p = tokens && tokens.length > 0 ? tokens[0].price : undefined;
           if (typeof p === "number" && Number.isFinite(p) && p > 0) {
             solPriceUsd = p;
             positionUsd = positionSol * p;
@@ -439,7 +442,8 @@ export function buildTools(): Record<string, ToolDef> {
           let walletSol = 0;
           try {
             walletSol = (await getWalletBalances(t.ctx)).solBalance;
-          } catch {
+          } catch (e) {
+            console.error("[deploy_position] Failed to get wallet balances:", e);
             walletSol = 0;
           }
           const guard = sizingGuard(a.amountSol as number, a.mcap as number, walletSol, getConfig(t.db));
@@ -499,8 +503,9 @@ export function buildTools(): Record<string, ToolDef> {
         t.mutex.runExclusive(async () => {
           const now = Date.now();
           const row = getPosition(t.db, a.positionAddress as string);
-          const pool = (a.poolAddress as string) ?? row?.pool;
-          const baseMint = (a.baseMint as string) ?? row?.base_mint;
+          if (!row) return { success: false, error: "position not found in database" };
+          const pool = (a.poolAddress as string) ?? row.pool;
+          const baseMint = (a.baseMint as string) ?? row.base_mint;
           if (!pool || !baseMint) return { success: false, error: "unknown pool/baseMint; pass poolAddress and baseMint" };
           const ccfg = getConfig(t.db);
           const res = await closePosition(t.ctx, {
@@ -527,7 +532,8 @@ export function buildTools(): Record<string, ToolDef> {
           const now = Date.now();
           const posId = a.positionAddress as string;
           const row = getPosition(t.db, posId);
-          const pool = (a.poolAddress as string) ?? row?.pool;
+          if (!row) return { success: false, error: "position not found in database" };
+          const pool = (a.poolAddress as string) ?? row.pool;
           if (!pool) return { success: false, error: "unknown pool; pass poolAddress" };
 
           // Value the unclaimed fees BEFORE claiming, so the self-record fallback

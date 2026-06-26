@@ -49,22 +49,24 @@ interface RawPool {
 function normalize(r: RawPool): ScreenPool {
   const x = r.token_x ?? {};
   const y = r.token_y ?? {};
+  const tvlRaw = r.tvl ?? r.active_tvl;
+  const priceChangeRaw = r.pool_price_change_pct;
   return {
     poolAddress: r.pool_address ?? r.address ?? "",
     name: r.name ?? "",
-    tvl: num(r.tvl ?? r.active_tvl),
-    volume: num(r.volume),
-    feeActiveTvlRatio: num(r.fee_active_tvl_ratio),
-    volatility: num(r.volatility),
-    binStep: num(r.dlmm_params?.bin_step),
+    tvl: tvlRaw != null ? num(tvlRaw) : NaN,
+    volume: r.volume != null ? num(r.volume) : NaN,
+    feeActiveTvlRatio: r.fee_active_tvl_ratio != null ? num(r.fee_active_tvl_ratio) : NaN,
+    volatility: r.volatility != null ? num(r.volatility) : NaN,
+    binStep: r.dlmm_params?.bin_step != null ? num(r.dlmm_params.bin_step) : NaN,
     baseMint: x.address ?? "",
     baseSymbol: x.symbol ?? "",
     quoteMint: y.address ?? "",
     quoteSymbol: y.symbol ?? "",
-    baseOrganic: num(x.organic_score),
-    quoteOrganic: num(y.organic_score),
-    mcap: num(x.market_cap),
-    holders: num(r.base_token_holders),
+    baseOrganic: x.organic_score != null ? num(x.organic_score) : NaN,
+    quoteOrganic: y.organic_score != null ? num(y.organic_score) : NaN,
+    mcap: x.market_cap != null ? num(x.market_cap) : NaN,
+    holders: r.base_token_holders != null ? num(r.base_token_holders) : NaN,
     launchpad: x.launchpad ?? null,
     dev: x.dev ?? null,
     createdAt: x.created_at != null ? num(x.created_at) : null,
@@ -73,10 +75,10 @@ function normalize(r: RawPool): ScreenPool {
     hasHighSingleOwnership: r.base_token_has_high_single_ownership === true,
     quoteHasCriticalWarnings: r.quote_token_has_critical_warnings === true,
     poolType: r.pool_type ?? null,
-    priceChangePct: Number.isFinite(num(r.pool_price_change_pct)) ? num(r.pool_price_change_pct) : 0,
+    priceChangePct: priceChangeRaw != null && Number.isFinite(num(priceChangeRaw)) ? num(priceChangeRaw) : 0,
     priceTrend: r.price_trend ?? null,
-    swapCount: num(r.swap_count),
-    uniqueTraders: num(r.unique_traders),
+    swapCount: r.swap_count != null ? num(r.swap_count) : NaN,
+    uniqueTraders: r.unique_traders != null ? num(r.unique_traders) : NaN,
   };
 }
 

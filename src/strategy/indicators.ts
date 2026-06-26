@@ -30,7 +30,7 @@ const BB_STD_DEV = 2;
 // ── Indicator: RSI (Wilder's smoothing) ─────────────────────────────────────
 
 export function computeRsi(closes: number[], length: number = DEFAULT_RSI_LENGTH): number | null {
-  if (!Array.isArray(closes) || closes.length < length + 1) return null;
+  if (!Array.isArray(closes) || closes.length < length + 1 || length < 1) return null;
   const n = length;
   let gain = 0;
   let loss = 0;

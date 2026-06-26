@@ -31,6 +31,9 @@ export interface GuardResult {
 /** Advisory per-position size for the wallet + mode. Flat = fixed base; compound =
  *  a fraction of the bankroll. Always clamped to walletSol * maxWalletFraction. */
 export function suggestSizing(walletSol: number, cfg: SizingConfig): SizingSuggestion {
+  if (!Number.isFinite(walletSol)) {
+    return { stage: 1, mode: cfg.sizingMode, perPositionSol: 0, walletSol: 0 };
+  }
   const stage = walletSol >= cfg.stage3MinSol ? 3 : walletSol >= cfg.stage2MinSol ? 2 : 1;
   const raw = cfg.sizingMode === "compound" ? walletSol * cfg.compoundFraction : cfg.baseSizeSol;
   const perPositionSol = Math.min(raw, walletSol * cfg.maxWalletFraction);
